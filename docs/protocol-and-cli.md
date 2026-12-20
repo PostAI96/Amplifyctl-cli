@@ -79,16 +79,19 @@ python3 -m amplifyctl discover
 
 # Auto-discover and query info / version / network / volume
 python3 -m amplifyctl --discover info
-python3 -m amplifyctl --host 192.168.1.50 version
-python3 -m amplifyctl --host 192.168.1.50 net
-python3 -m amplifyctl --host 192.168.1.50 volume
-python3 -m amplifyctl --host 192.168.1.50 volume 35
+python3 -m amplifyctl --discover version
+python3 -m amplifyctl --discover net
+python3 -m amplifyctl --discover volume
+python3 -m amplifyctl --discover volume 35
 
 # Inspect the speaker's TLS certificate & SHA-256 fingerprint
-python3 -m amplifyctl --host 192.168.1.50 cert
+python3 -m amplifyctl --discover cert
 
 # Pin that fingerprint on subsequent calls
-python3 -m amplifyctl --host 192.168.1.50 --pin-sha256 "AA:BB:..." info
+python3 -m amplifyctl --discover --pin-sha256 "<SHA256-FINGERPRINT>" info
+
+# Or target a specific speaker explicitly (useful with multiple speakers or across VLANs)
+python3 -m amplifyctl --host <speaker-ip> info
 ```
 
 ### Interactive Shell & Undocumented Feature Exploration
@@ -107,6 +110,6 @@ Inside the shell:
 
 For one-shot raw RPC or event streaming:
 ```sh
-python3 -m amplifyctl --host 192.168.1.50 rpc device.system
-python3 -m amplifyctl --host 192.168.1.50 watch
+python3 -m amplifyctl --discover rpc device.system
+python3 -m amplifyctl --discover watch
 ```

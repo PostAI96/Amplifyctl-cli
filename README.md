@@ -1,64 +1,164 @@
 # Amplifyctl-cli
 
-A zero-dependency Python 3 CLI and interactive shell for setting up, configuring, and exploring **Altice Amplify** speakers over their local JSON-RPC 2.0 `wss://` interface.
+A zero-dependency Python 3 CLI and interactive shell for setting up, configuring, and exploring **Altice Amplify** smart speakers over their local JSON-RPC 2.0 `wss://` interface.
 
-## Why This Exists
+## History of the Altice Amplify
 
-The official Altice Amplify companion app ships with a bundled Sagemcom CA certificate (`assets/icepony.cer`) that expired on **April 22, 2021**, making standard setup and troubleshooting unreliable. All Wi-Fi provisioning and local speaker control actually happens directly over Secure WebSocket (`wss://<ip>:<port>/ws-proxy/`) with JSON-RPC 2.0—no cloud service is required.
+In **August 2019**, **Altice USA** (parent company of Optimum and Suddenlink) launched the **Altice Amplify**—a carrier-branded smart speaker designed to pair premium acoustic engineering with hands-free TV control for the *Altice One* cable/broadband box:
 
-`amplifyctl` speaks that local protocol directly, handles the expired certificate safely (with optional SHA-256 certificate pinning), supports mDNS discovery, and exposes methods present in the app protocol that were never wired into the UI.
+- **Acoustic Engineering by Devialet** — Built on Devialet's patented audio architecture, including **SPACE™** 360° spatialization, **SAM®** (Speaker Active Matching), and a **"Push-Push" dual-woofer** layout for deep, vibration-free bass.
+- **Hardware by Sagemcom** — Manufactured by **Sagemcom Broadband SAS** (model **SBDV01**; internal codenames `icepony` and `alticepod` appear in the companion app assets and package names).
+- **Smart Speaker Features** — Six far-field microphones, built-in **Amazon Alexa**, Bluetooth playback, optical audio input, Spotify Connect, and Amazon Music, plus automatic dialogue/volume leveling for TV viewing.
+
+As Altice phased out the proprietary *Altice One* hardware platform in favor of newer streaming devices, the Amplify was quietly discontinued. Because initial provisioning relied heavily on Altice's companion app and backend services, owners who factory-reset a speaker—or picked one up secondhand outside an Altice/Optimum subscription—frequently hit setup dead ends caused by abandoned apps, account lock-in, and expired TLS certificates.
+
+## Research & Reverse-Engineering Notes
+
+This project grew out of a Gemini-assisted reverse-engineering session analyzing the archived Altice Amplify Android companion app (`com.alticeusa.amplify`, v1.3.0.6, `versionCode=31`):
+
+1. **Expired Local CA Certificate** — The app bundles a self-signed Sagemcom certificate (`assets/icepony.cer`, `O=Sagemcom Broadband SAS, OU=AVS, CN=ISS`) whose validity window ended on **April 22, 2021**. Standard TLS clients refuse to trust the speaker's certificate chain on modern devices without handling the expired/self-signed cert on the local link.
+2. **Local-Only Setup & Control Protocol** — Neither Wi-Fi provisioning nor everyday local status/volume control requires Altice's cloud. Everything runs directly over **JSON-RPC 2.0 on Secure WebSocket (`wss://`)** at path `/ws-proxy/`:
+   - **SoftAP setup mode:** The speaker broadcasts an open Wi-Fi network starting with `amplify` and listens on `wss://192.168.99.45:12345/ws-proxy/`.
+   - **LAN mode:** Once joined to Wi-Fi, the speaker advertises `_wss._tcp.` via mDNS/DNS-SD with a service name containing `amplify`.
+   - **Upgrade authentication:** The companion app sends `Authorization: Basic YWRtaW46YWRtaW4=` (`admin:admin`) during the WebSocket handshake.
+3. **Protocol Methods Not Exposed in the Official App UI** — Comparing the app's `SocketCommand` enum and WebSocket controller against UI callers revealed several commands and notifications that the official app never surfaced:
+   - `device.system` (`2006`) — system diagnostics/state
+   - `device.upgrade` (`2004`) — trigger firmware upgrade check/install
+   - `device.reset` (`1234`) — selective reset (`all`, `network`, `bluetooth`)
+   - `network.getWirelessProfiles` (`1002`), `network.enableWirelessProfile` (`1005`), `network.forgetWirelessProfile` (`1006`) — stored Wi-Fi profile management
+   - `device.onSetupStateChanged` (`3002`), `network.onWirelessScanResultChanged` (`3004`) — additional push notifications
+
+> No proprietary APK files, certificates, or decompiled Java sources are redistributed in this repository.
+
+## Features
+
+- **Zero Python dependencies** — Runs on Python 3.10+ standard library only (`asyncio`, `ssl`, `cmd`, `json`, etc.), so it works completely offline while connected to the speaker's SoftAP Wi-Fi.
+- **No hardcoded LAN IPs** — Uses mDNS (`_wss._tcp`) auto-discovery (`--discover`) on your home network and the built-in `--softap` flag during setup.
+- **Guided SoftAP provisioning** — Walks through scanning Wi-Fi networks, joining your home SSID, watching live connection status notifications, and rediscovering the speaker on your LAN.
+- **Interactive REPL shell & raw RPC** — Persistent session with live push-notification streaming and raw JSON-RPC 2.0 calls for exploring undocumented speaker features.
+- **Explicit TLS controls** — Tolerates the speaker's expired local certificate by default, displays its SHA-256 fingerprint (`cert`), and supports `--pin-sha256`, `--strict-tls`, `--ca-file`, and `--legacy-tls`.
 
 ## Requirements
 
-- **Python 3.10+** (standard library only — zero external Python dependencies)
+- **Python 3.10+** (standard library only)
 - Optional system tools:
-  - `dns-sd` (macOS built-in) or `avahi-browse` (Linux) for mDNS `_wss._tcp` discovery
-  - `openssl` for displaying detailed X.509 certificate fields in `cert`
+  - `dns-sd` (built into macOS) or `avahi-browse` (Linux) for mDNS `_wss._tcp` discovery
+  - `openssl` for displaying detailed X.509 certificate fields with `cert`
+
+## Installation / Running
+
+Run directly from a clone with no install step:
+
+```sh
+./amplifyctl-cli --help
+# or
+python3 -m amplifyctl --help
+```
+
+Or install it into your environment as the `amplifyctl` command:
+
+```sh
+pip install -e .
+amplifyctl --help
+```
 
 ## Quick Start
 
-Run directly via `./amplifyctl-cli` or `python3 -m amplifyctl`.
+### 1. SoftAP Wi-Fi Setup (First-Time or After Reset)
 
-### 1. SoftAP Wi-Fi Setup
-Put the speaker in setup mode, join its open `amplify*` Wi-Fi network, and run:
+Put the speaker into setup mode, join its open `amplify*` Wi-Fi network, and run:
+
 ```sh
 ./amplifyctl-cli --softap setup
 ```
-This connects to `wss://192.168.99.45:12345/ws-proxy/`, records the speaker's hardware address, scans visible Wi-Fi networks, submits `network.setWirelessProfile`, monitors `network.onWirelessStatusChanged`, and then optionally rediscovers the speaker on your home Wi-Fi via mDNS.
 
-### 2. Discover & Control on Your LAN
+`setup` connects to the SoftAP endpoint (`wss://192.168.99.45:12345/ws-proxy/`), records the speaker's hardware address, scans visible Wi-Fi networks, prompts for your network and passphrase, submits `network.setWirelessProfile`, watches `network.onWirelessStatusChanged`, and then optionally rediscovers the speaker on your home Wi-Fi via mDNS.
+
+### 2. Discover & Control on Your LAN (Auto-Discovery)
+
 ```sh
-# Discover speakers advertising _wss._tcp
+# List Amplify speakers advertising _wss._tcp on your network
 ./amplifyctl-cli discover
 
-# Auto-discover or target a specific speaker IP
+# Auto-discover and query/control your speaker (no IP required)
 ./amplifyctl-cli --discover info
-./amplifyctl-cli --host 192.168.1.50 version
-./amplifyctl-cli --host 192.168.1.50 net
-./amplifyctl-cli --host 192.168.1.50 volume
-./amplifyctl-cli --host 192.168.1.50 volume 35
+./amplifyctl-cli --discover version
+./amplifyctl-cli --discover net
+./amplifyctl-cli --discover volume
+./amplifyctl-cli --discover volume 35
 
 # Inspect the speaker's TLS certificate and SHA-256 fingerprint
-./amplifyctl-cli --host 192.168.1.50 cert
+./amplifyctl-cli --discover cert
 
 # Pin that fingerprint on subsequent connections
-./amplifyctl-cli --host 192.168.1.50 --pin-sha256 "AA:BB:..." info
+./amplifyctl-cli --discover --pin-sha256 "<SHA256-FINGERPRINT>" info
 ```
 
-### 3. Interactive Shell & Raw RPC Exploration
+Add `--json` to any command for machine-readable output (handy for piping to `jq`):
+
+```sh
+./amplifyctl-cli --discover --json info
+```
+
+### 3. Targeting a Specific Speaker (Optional)
+
+If you have multiple speakers on your network—or your network blocks mDNS—pass `--host` or `--uri` explicitly:
+
+```sh
+./amplifyctl-cli --host <speaker-ip> info
+./amplifyctl-cli --uri wss://<speaker-ip>:<port>/ws-proxy/ version
+```
+
+### 4. Interactive Shell & Exploring Undocumented Methods
+
 ```sh
 ./amplifyctl-cli --softap shell
-# or on LAN:
+# or on your LAN:
 ./amplifyctl-cli --discover shell
 ```
-Useful exploration commands:
+
+Common one-shot exploration commands:
+
 ```sh
-./amplifyctl-cli methods                              # List known RPC methods & notifications
-./amplifyctl-cli --host 192.168.1.50 system           # Query device.system (not in app UI)
-./amplifyctl-cli --host 192.168.1.50 wifi profiles    # List stored Wi-Fi profiles (not in app UI)
-./amplifyctl-cli --host 192.168.1.50 rpc device.system
-./amplifyctl-cli --host 192.168.1.50 watch            # Stream live push notifications
+./amplifyctl-cli methods                  # List all known RPC methods & notifications
+./amplifyctl-cli --discover system        # Query device.system (not in app UI)
+./amplifyctl-cli --discover wifi profiles # List stored Wi-Fi profiles (not in app UI)
+./amplifyctl-cli --discover rpc device.system
+./amplifyctl-cli --discover watch         # Stream live server-pushed notifications
 ```
+
+Key commands inside the interactive shell:
+
+| Command | Description |
+| --- | --- |
+| `status` / `reconnect [uri]` | Show connection status or reconnect to another URI |
+| `info` / `version` / `system` / `net` | Query device and network info |
+| `cert` | Show the speaker's TLS certificate details & SHA-256 fingerprint |
+| `wifi scan` / `profiles` / `join` / `enable` / `forget` | Manage Wi-Fi networks and stored profiles |
+| `volume [0-100]` | Read or set speaker volume |
+| `update status` / `start` | Check firmware update status or trigger upgrade |
+| `avs status` / `logout` | Check Alexa state or log out |
+| `reboot` / `reset [--all] [--network] [--bluetooth]` | Reboot or selectively reset (prompts for confirmation) |
+| `setup` | Run the guided SoftAP Wi-Fi provisioning flow |
+| `methods` | List all known JSON-RPC methods and UI exposure status |
+| `rpc <method> [json_params]` | Send any raw JSON-RPC 2.0 request |
+| `events [on\|off]` | Toggle live push-notification printing |
+
+## TLS & Certificate Pinning
+
+Because the speaker's local TLS certificate chain is rooted in the expired 2018–2021 Sagemcom CA, `amplifyctl` disables hostname/expiry checks by default for local connections. To verify you are talking to the same speaker across sessions:
+
+1. Read its fingerprint once with `./amplifyctl-cli --discover cert` (or `--softap cert`).
+2. Pass `--pin-sha256 "<SHA256-FINGERPRINT>"` on future commands.
+
+You can also enforce standard verification with `--strict-tls` (optionally with `--ca-file <path>`), or enable older cipher compatibility with `--legacy-tls` (`DEFAULT:@SECLEVEL=1`).
+
+## Troubleshooting
+
+- **Cannot connect during SoftAP setup:** Confirm your computer is joined to the open `amplify*` Wi-Fi network (and disable VPNs temporarily so traffic reaches `192.168.99.45`).
+- **`discover` finds no speakers:** Verify `dns-sd` (macOS) or `avahi-browse` (Linux) is available and your computer is on the same LAN/VLAN as the speaker. Use `--all` with `discover` to see all `_wss._tcp` services, or fall back to `--host <speaker-ip>`.
+- **TLS handshake error on newer OpenSSL:** Retry with `--legacy-tls` to allow `@SECLEVEL=1` ciphers.
+- **Need to clear Wi-Fi/Bluetooth settings without a full wipe:** Use `reset --network` or `reset --bluetooth` (each prompts for confirmation unless `--yes` is passed).
 
 ## Testing
 
@@ -70,4 +170,8 @@ python3 -m unittest discover -s tests -v
 
 ## Documentation
 
-See [docs/protocol-and-cli.md](docs/protocol-and-cli.md) for the full JSON-RPC 2.0 protocol reference, method catalog, and usage examples.
+See [docs/protocol-and-cli.md](docs/protocol-and-cli.md) for the complete JSON-RPC 2.0 protocol reference, method catalog, and additional usage details.
+
+## Disclaimer
+
+This is an independent interoperability and preservation project. It is not affiliated with, endorsed by, or sponsored by Altice USA, Optimum, Suddenlink, Devialet, Sagemcom, or Amazon. Use it only with hardware you own or are authorized to manage.
