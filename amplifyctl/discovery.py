@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import errno
+import os
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -12,7 +15,7 @@ from dataclasses import dataclass
 from .protocol import MDNS_SERVICE_TYPE, SOFTAP_SSID_PREFIX, build_ws_uri
 
 _LOOKUP_RE = re.compile(r"can be reached at\s+([^\s:]+):(\d+)", re.IGNORECASE)
-_ADDR_RE = re.compile(r"\bAdd\b\s+\d+\s+\d+\s+\S+\s+(\d+\.\d+\.\d+\.\d+)\b")
+_ADDR_RE = re.compile(r"\bAdd\b\s+[0-9a-fA-F]+\s+\d+\s+\S+\s+(\d+\.\d+\.\d+\.\d+)\b")
 
 
 @dataclass(frozen=True)
@@ -61,9 +64,70 @@ def parse_dnssd_lookup_output(text: str) -> tuple[str, int] | None:
     return host, port
 
 
+def parse_dnssd_addr_output(text: str) -> str | None:
+    """Parse ``dns-sd -G v4`` output into an IPv4 address string."""
+    match = _ADDR_RE.search(text)
+    if not match:
+        return None
+    return match.group(1)
+
+
 def _run_dnssd_collect(args: list[str], timeout: float, stop_on: re.Pattern[str] | None = None) -> str:
-    """Run ``dns-sd`` (which never exits on its own) and stop cleanly."""
-    proc = subprocess.Popen(
+    """Run ``dns-sd`` (which never exits on its own) and stop cleanly.
+
+    Uses a PTY on POSIX so macOS ``dns-sd`` switches libc stdout to
+    line-buffered mode instead of block-buffering short mDNS responses.
+    """
+    try:
+        import pty
+    except ImportError:
+        pty = None  # type: ignore[assignment]
+
+    if pty is not None:
+        master_fd, slave_fd = pty.openpty()
+        proc: subprocess.Popen[bytes] | None = None
+        buf = bytearray()
+        deadline = time.monotonic() + timeout
+        try:
+            try:
+                proc = subprocess.Popen(
+                    args,
+                    stdin=subprocess.DEVNULL,
+                    stdout=slave_fd,
+                    stderr=slave_fd,
+                    close_fds=True,
+                )
+            finally:
+                os.close(slave_fd)
+
+            while time.monotonic() < deadline:
+                remaining = max(0.05, deadline - time.monotonic())
+                ready, _, _ = select.select([master_fd], [], [], min(0.2, remaining))
+                if ready:
+                    try:
+                        chunk = os.read(master_fd, 4096)
+                    except OSError as exc:
+                        if exc.errno == errno.EIO:
+                            break
+                        raise
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                    if stop_on and stop_on.search(buf.decode("utf-8", errors="replace").replace("\r\n", "\n")):
+                        break
+        finally:
+            if proc is not None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=1.5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            os.close(master_fd)
+        return buf.decode("utf-8", errors="replace").replace("\r\n", "\n")
+
+    # Non-POSIX fallback
+    proc_txt = subprocess.Popen(
         args,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -72,30 +136,27 @@ def _run_dnssd_collect(args: list[str], timeout: float, stop_on: re.Pattern[str]
     )
     output_lines: list[str] = []
     deadline = time.monotonic() + timeout
-    assert proc.stdout is not None
+    assert proc_txt.stdout is not None
     try:
         while time.monotonic() < deadline:
             remaining = max(0.05, deadline - time.monotonic())
-            # Use a short read loop via select where available (macOS/POSIX).
-            import select
-
-            ready, _, _ = select.select([proc.stdout], [], [], min(0.2, remaining))
+            ready, _, _ = select.select([proc_txt.stdout], [], [], min(0.2, remaining))
             if ready:
-                line = proc.stdout.readline()
+                line = proc_txt.stdout.readline()
                 if not line:
                     break
                 output_lines.append(line)
                 if stop_on and stop_on.search(line):
                     break
     finally:
-        proc.terminate()
+        proc_txt.terminate()
         try:
-            rest, _ = proc.communicate(timeout=1.5)
+            rest, _ = proc_txt.communicate(timeout=1.5)
             if rest:
                 output_lines.append(rest)
         except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()
+            proc_txt.kill()
+            proc_txt.communicate()
     return "".join(output_lines)
 
 
@@ -108,9 +169,9 @@ def _resolve_ipv4(host: str, port: int, dnssd_bin: str | None = None) -> str:
         pass
     if dnssd_bin:
         out = _run_dnssd_collect([dnssd_bin, "-G", "v4", host], timeout=1.5, stop_on=_ADDR_RE)
-        match = _ADDR_RE.search(out)
-        if match:
-            return match.group(1)
+        ip = parse_dnssd_addr_output(out)
+        if ip:
+            return ip
     return host
 
 
