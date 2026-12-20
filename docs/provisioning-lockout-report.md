@@ -11,11 +11,11 @@
 Altice Amplify smart speakers (Sagemcom `SBDV01`, engineered with Devialet acoustics) purchased outright are disabled from normal operation by Altice's backend provisioning state. Crucially, testing of **two separate units** demonstrates that this lockout affects **both**:
 
 - **Factory-reset units (Unit #1):** Cannot pass audio—**not even from offline, physically wired Optical (S/PDIF) or line-in inputs**—because setup cannot finish (`provisionState: "unknown"`, `device.setup: {"state": "started"}`).
-- **Previously set-up, working units (Unit #2):** Even a speaker that already completed setup (`device.setup: {"state": "stopped"}`), carries loaded audio DSP firmware (`audio: "1.1.4"`), remains **actively connected to Amazon Alexa** (`avs.state: connected / refreshed`), and retains **7 previously paired Bluetooth devices** now explicitly reports **`provisionState: "bricked"`** after a hardware reboot while stuck at `upgrade: "Checking for update"`.
+- **Previously set-up, working units (Unit #2):** Even a speaker that already completed setup (`device.setup: {"state": "stopped"}`), carries loaded audio DSP firmware (`audio: "1.1.4"`), remains **actively connected to Amazon Alexa** (`avs.state: connected / refreshed`), and retains **7 previously paired Bluetooth devices** explicitly reported **`provisionState: "bricked"`** after a hardware reboot while stuck at `upgrade: "Checking for update"`, then entered an unresponsive soft-brick state where it would not power on (no rail state/load change on the external power supply brick) until a **forced reset** rebooted it straight into the same unrecoverable setup/provisioning loop as Unit #1.
 
 Packet captures, live local JSON-RPC probing, TLS handshake logs, and static analysis of the official Android companion app establish the following chain of failure:
 
-1. **Active lockout of previously working units:** Unit #2 explicitly reports `"provisionState": "bricked"` (matching the literal constant `DEVICE_INFO_PROVISION_STATE_BRICKED = "bricked"` in the companion app) despite `device.setup: "stopped"`, loaded audio firmware `1.1.4`, working internet, and live Alexa LWA authentication. This rules out any claim that the outage affects only new onboarding or factory-reset units.
+1. **Active lockout and soft-brick cycle on previously working units:** Unit #2 explicitly reported `"provisionState": "bricked"` (matching the literal constant `DEVICE_INFO_PROVISION_STATE_BRICKED = "bricked"` in the companion app) despite `device.setup: "stopped"`, loaded audio firmware `1.1.4`, working internet, and live Alexa LWA authentication. It subsequently entered an unresponsive soft-brick state (no power-on and no rail state transition on the external power brick), forcing a hard reset that wiped its prior configuration and trapped it in the same unrecoverable setup/update loop (`device.setup: "started"`, unreachable `pod.bpe.ott.alticeusa.net`) as Unit #1. This rules out any claim that the outage affects only new onboarding or voluntarily factory-reset units.
 2. **Software audio gate:** On Unit #1, Optical input is physically detected (`audio.source: {"type": "spdifin"}`, `audio.mute: {"enabled": false}`), and wired input audio briefly plays **whenever the speaker unmutes to announce a setup voice prompt**, immediately muting again afterward. The amplifier and S/PDIF DSP path work; firmware holds audio muted strictly because setup/provisioning has not completed (`device.setup: {"state": "started"}`, `provisionState: "unknown"`).
 3. **Unreachable Altice backend:** The speaker's update and provisioning loop connects to `pod.bpe.ott.alticeusa.net` (`167.206.12.28`, Cablevision/Optimum IP space) on TCP port `443`. Every TCP `SYN` packet receives **zero response** (silently dropped—either permanently decommissioned or firewalled to active Optimum subscriber IPs).
 4. **No local recovery or bypass:** The speaker's local `/ws-proxy/` JSON-RPC 2.0 API exposes no command to cancel `"Checking for update"` or exit `device.setup: "started"` (`stopped` and `connected` both return `-1001: Invalid state transition`).
@@ -209,6 +209,16 @@ A second, previously configured Altice Amplify (`SBDV01`) on the same non-Optimu
 
 ### Companion App Correlation
 In the decompiled Android APK, `PodConstant.DEVICE_INFO_PROVISION_STATE_BRICKED = "bricked"` is enforced as a hard blocker in **both** `FirmwareUpdateFragment.java:116` **and** `SpeakerManageFragment.java:236`. Consequently, even previously configured, Alexa-connected units cannot bypass the lockout through the official companion app or resume normal operation after rebooting.
+
+### Subsequent Soft-Brick & Forced-Reset Loop
+Following capture of the dump below, Unit #2 exhibited an inescapable four-stage failure cycle:
+
+1. **Configured unit flagged `"bricked"`:** After a hardware reboot (`uptime: 114s`), Unit #2—despite having completed setup (`device.setup: "stopped"`), loaded audio DSP firmware (`1.1.4`), active Alexa LWA authentication (`connected / refreshed`), and 7 paired Bluetooth devices—explicitly reported `"provisionState": "bricked"` while stuck at `upgrade: "Checking for update"`.
+2. **Unresponsive soft-brick:** Unit #2 then entered an unresponsive state in which it would not power on at all, with no state or load transition observed on the external power supply brick's rails.
+3. **Forced reset required:** Only a forced reset caused the speaker to reboot.
+4. **Post-reset lockout loop:** That forced reset wiped Unit #2's saved Wi-Fi, Alexa, and Bluetooth configuration (dropping it off the local network) and trapped it in the same unrecoverable setup/provisioning loop (`device.setup: "started"` / unreachable `pod.bpe.ott.alticeusa.net`) documented on Unit #1.
+
+Because even a previously working speaker that was **never voluntarily factory-reset** is forced into a reset by this soft-brick state and then permanently trapped behind the unreachable provisioning server, the failure cycle leaves owners with no recovery path.
 
 ### Sanitized Live JSON-RPC Dump — Unit #2
 
