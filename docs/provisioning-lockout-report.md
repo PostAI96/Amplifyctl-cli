@@ -1,40 +1,47 @@
 # Altice Amplify (`SBDV01`) Cloud Provisioning Lockout — Technical Report & Diagnostic Logs
 
 **Date of Testing:** December 20, 2026  
-**Scope:** Interoperability and failure analysis of outright-purchased Altice Amplify smart speaker hardware (`SBDV01`) after factory reset on a non-Optimum residential internet connection.  
-**Note on Redaction:** Personal identifiers (Wi-Fi SSIDs, router BSSIDs, exact unit MAC suffix, full serial number, local hostnames, and local filesystem paths) have been redacted. All vendor hostnames, public IPs, firmware versions, certificates, error codes, and packet-level behaviors are preserved verbatim.
+**Scope:** Interoperability and failure analysis of **two** outright-purchased Altice Amplify smart speaker units (`SBDV01`) on a non-Optimum residential internet connection: **Unit #1** (factory-reset) and **Unit #2** (previously set up, working, and actively linked to Amazon Alexa until rebooting).  
+**Note on Redaction:** Personal identifiers (Wi-Fi SSIDs, router BSSIDs, exact unit MAC suffixes, full serial numbers, personal Bluetooth device names and MAC addresses, private LAN IP addresses, local hostnames, and local filesystem paths) have been redacted. All vendor hostnames, public IPs, firmware versions, certificates, error codes, and packet-level behaviors are preserved verbatim.
 
 ---
 
 ## 1. Executive Summary
 
-An **Altice Amplify** smart speaker (Sagemcom `SBDV01`, engineered with Devialet acoustics) purchased outright cannot pass audio—**not even from offline, physically wired Optical (S/PDIF) or line-in inputs**—once factory-reset on a non-Optimum network.
+Altice Amplify smart speakers (Sagemcom `SBDV01`, engineered with Devialet acoustics) purchased outright are disabled from normal operation by Altice's backend provisioning state. Crucially, testing of **two separate units** demonstrates that this lockout affects **both**:
+
+- **Factory-reset units (Unit #1):** Cannot pass audio—**not even from offline, physically wired Optical (S/PDIF) or line-in inputs**—because setup cannot finish (`provisionState: "unknown"`, `device.setup: {"state": "started"}`).
+- **Previously set-up, working units (Unit #2):** Even a speaker that already completed setup (`device.setup: {"state": "stopped"}`), carries loaded audio DSP firmware (`audio: "1.1.4"`), remains **actively connected to Amazon Alexa** (`avs.state: connected / refreshed`), and retains **7 previously paired Bluetooth devices** now explicitly reports **`provisionState: "bricked"`** after a hardware reboot while stuck at `upgrade: "Checking for update"`.
 
 Packet captures, live local JSON-RPC probing, TLS handshake logs, and static analysis of the official Android companion app establish the following chain of failure:
 
-1. **Software audio gate:** Optical input is physically detected (`audio.source: {"type": "spdifin"}`, `audio.mute: {"enabled": false}`), and wired input audio briefly plays **whenever the speaker unmutes to announce a setup voice prompt**, immediately muting again afterward. The amplifier and S/PDIF DSP path work; firmware holds audio muted strictly because setup/provisioning has not completed (`device.setup: {"state": "started"}`, `provisionState: "unknown"`).
-2. **Unreachable Altice backend:** The speaker's update and provisioning loop connects to `pod.bpe.ott.alticeusa.net` (`167.206.12.28`, Cablevision/Optimum IP space) on TCP port `443`. Every TCP `SYN` packet receives **zero response** (silently dropped—either permanently decommissioned or firewalled to active Optimum subscriber IPs).
-3. **No local recovery or bypass:** The speaker's local `/ws-proxy/` JSON-RPC 2.0 API exposes no command to cancel `"Checking for update"` or exit `device.setup: "started"` (`stopped` and `connected` both return `-1001: Invalid state transition`).
-4. **Strict TLS verification:** When `pod.bpe.ott.alticeusa.net` is redirected locally via `dnsmasq` to an `openssl s_server` listener, the speaker immediately terminates the TLS 1.3 handshake with **`fatal unknown_ca` (SSL alert 48)**—proving it cannot complete provisioning against a local substitute server.
-5. **Secondary server remains live without unblocking setup:** A second Altice host, `pod.alticeplatform.com` (`162.216.61.42:443`), is still online with an active **Feb 27, 2026 – Feb 28, 2027** Sectigo certificate, completes TLS 1.2, and exchanges HTTP traffic—yet leaves `provisionState: "unknown"` and `device.setup: "started"`.
-6. **Outdated companion app:** The official Android app (`com.alticeusa.amplify` v1.3.0.6, `versionCode=31`) still bundles an expired Sagemcom CA certificate (`assets/icepony.cer`, valid **Jul 27, 2018 – Apr 22, 2021**).
+1. **Active lockout of previously working units:** Unit #2 explicitly reports `"provisionState": "bricked"` (matching the literal constant `DEVICE_INFO_PROVISION_STATE_BRICKED = "bricked"` in the companion app) despite `device.setup: "stopped"`, loaded audio firmware `1.1.4`, working internet, and live Alexa LWA authentication. This rules out any claim that the outage affects only new onboarding or factory-reset units.
+2. **Software audio gate:** On Unit #1, Optical input is physically detected (`audio.source: {"type": "spdifin"}`, `audio.mute: {"enabled": false}`), and wired input audio briefly plays **whenever the speaker unmutes to announce a setup voice prompt**, immediately muting again afterward. The amplifier and S/PDIF DSP path work; firmware holds audio muted strictly because setup/provisioning has not completed (`device.setup: {"state": "started"}`, `provisionState: "unknown"`).
+3. **Unreachable Altice backend:** The speaker's update and provisioning loop connects to `pod.bpe.ott.alticeusa.net` (`167.206.12.28`, Cablevision/Optimum IP space) on TCP port `443`. Every TCP `SYN` packet receives **zero response** (silently dropped—either permanently decommissioned or firewalled to active Optimum subscriber IPs).
+4. **No local recovery or bypass:** The speaker's local `/ws-proxy/` JSON-RPC 2.0 API exposes no command to cancel `"Checking for update"` or exit `device.setup: "started"` (`stopped` and `connected` both return `-1001: Invalid state transition`).
+5. **Strict TLS verification:** When `pod.bpe.ott.alticeusa.net` is redirected locally via `dnsmasq` to an `openssl s_server` listener, the speaker immediately terminates the TLS 1.3 handshake with **`fatal unknown_ca` (SSL alert 48)**—proving it cannot complete provisioning against a local substitute server.
+6. **Secondary server remains live without unblocking setup:** A second Altice host, `pod.alticeplatform.com` (`162.216.61.42:443`), is still online with an active **Feb 27, 2026 – Feb 28, 2027** Sectigo certificate, completes TLS 1.2, and exchanges HTTP traffic—yet leaves `provisionState: "unknown"` and `device.setup: "started"`.
+7. **Outdated companion app:** The official Android app (`com.alticeusa.amplify` v1.3.0.6, `versionCode=31`) still bundles an expired Sagemcom CA certificate (`assets/icepony.cer`, valid **Jul 27, 2018 – Apr 22, 2021**).
 
 ---
 
 ## 2. Hardware, Firmware & Software Tested
 
-| Component | Identifier / Version |
-| --- | --- |
-| Product | Altice Amplify smart speaker |
-| Hardware Model / ID | Sagemcom `SBDV01` (`productID: 3K`, `usageID: 02`) |
-| Serial Number | `OQ2130701XXXXXX` *(last 6 digits redacted)* |
-| Wi-Fi MAC / Bluetooth MAC | `80:20:DA:XX:XX:XX` *(Sagemcom Broadband SAS OUI)* |
-| Firmware Version | `3.2.107-p1` |
-| Bootloader Version | `4.1.1` |
-| Local Control API | `1.5.1` (`wss://<ip>:12345/ws-proxy/`, JSON-RPC 2.0) |
-| Audio Firmware | `N/A` *(reported during `"Checking for update"`)* |
-| Android Companion App | `com.alticeusa.amplify` v1.3.0.6 (`versionCode=31`) |
-| Test Environment | Non-Optimum ISP; macOS Internet Sharing (`bridge100`, `192.168.234.0/24`) with `tcpdump` and Homebrew `dnsmasq` 2.93 |
+| Component | Unit #1 (Factory-Reset) | Unit #2 (Previously Set Up) |
+| --- | --- | --- |
+| Product | Altice Amplify smart speaker | Altice Amplify smart speaker |
+| Hardware Model / ID | Sagemcom `SBDV01` (`productID: 3K`, `usageID: 02`) | Sagemcom `SBDV01` (`productID: 3K`, `usageID: 02`) |
+| Serial Number | `OQ2130701XXXXXX` *(last 6 digits redacted)* | `OQ2202801XXXXXX` *(last 6 digits redacted)* |
+| Wi-Fi MAC / Bluetooth MAC | `80:20:DA:XX:XX:XX` *(Sagemcom Broadband SAS OUI)* | `E4:C0:E2:XX:XX:XX` / BT `E4:C0:E2:XX:XX:YY` *(Sagemcom Broadband SAS OUI)* |
+| Firmware / Boot / API | `3.2.107-p1` / `4.1.1` / `1.5.1` | `3.2.107-p1` / `4.1.1` / `1.5.1` |
+| Audio Firmware | `N/A` *(reported during `"Checking for update"`)* | `1.1.4` |
+| `device.setup.state` | `"started"` | `"stopped"` |
+| `provisionState` | `"unknown"` | `"bricked"` |
+| `avs.state` (Alexa) | `disconnected` / `uninitialized` | `connected` / `refreshed` |
+| Paired Bluetooth Devices | `0` | `7` *(redacted)* |
+| Local TLS Certificate | Shared Sagemcom self-signed (`2021–2050`, serial `FDE566D95E12B816`, SHA-256 `8B:38:0B:BD:21:B6:CB:C0:51:AF:DB:EB:5C:A0:2F:AA:D4:21:0D:52:FB:F3:3F:02:44:E0:30:09:7F:E4:3C:5B`) | Identical shared certificate |
+| Android Companion App | `com.alticeusa.amplify` v1.3.0.6 (`versionCode=31`) | `com.alticeusa.amplify` v1.3.0.6 (`versionCode=31`) |
+| Test Environment | Non-Optimum ISP; macOS Internet Sharing (`bridge100`, `192.168.234.0/24`) with `tcpdump` and Homebrew `dnsmasq` 2.93 | Non-Optimum ISP; home LAN (`_wss._tcp` mDNS discovery via `amplifyctl`) |
 
 ---
 
@@ -180,7 +187,162 @@ While TV audio was actively feeding the Optical (S/PDIF) input (or a physical an
 
 ---
 
-## 5. Finding 3: Local JSON-RPC Interface Exposes No Setup or Update Bypass
+## 5. Finding 3: Previously Set-Up Unit Explicitly Marked `"provisionState": "bricked"`
+
+A second, previously configured Altice Amplify (`SBDV01`) on the same non-Optimum residential network was discovered over mDNS (`_wss._tcp`) and queried via `amplifyctl` shortly after a hardware reboot (`uptime: 114s`, `lastRebootReason: "hardware"`). Unlike Unit #1, this unit had already completed initial setup, remained signed in to Amazon Alexa, had loaded audio DSP firmware (`1.1.4`), and stored seven previously paired Bluetooth devices—yet explicitly reported **`"provisionState": "bricked"`**.
+
+### Side-by-Side Comparison (Unit #1 vs. Unit #2)
+
+| Field | Unit #1 (Factory-Reset) | Unit #2 (Previously Set Up) |
+| --- | --- | --- |
+| **`provisionState`** | `"unknown"` | **`"bricked"`** |
+| **`device.setup.state`** | `"started"` | **`"stopped"`** (setup previously completed) |
+| **`device.version.firmware` / `boot` / `api`** | `3.2.107-p1` / `4.1.1` / `1.5.1` | `3.2.107-p1` / `4.1.1` / `1.5.1` |
+| **`device.version.audio`** | `"N/A"` | **`"1.1.4"`** |
+| **`device.updateInformation.upgrade`** | `"Checking for update"` | `"Checking for update"` |
+| **`avs.state` (Amazon Alexa)** | `disconnected` / `uninitialized` | **`connected` / `refreshed`** (`LWA`, `en-US`) |
+| **`bluetooth.devices`** | `0` paired devices | **7 previously paired devices** (TVs, phones, etc.) |
+| **`audio.source` / `mute` / `volume`** | `spdifin` / `false` / `speaker: 100` | `none` / `false` / `speaker: 50`, `alerts: 50` |
+| **`network.information.internet`** | `true` (`status: "connected"`) | `true` (`status: "connected"`) |
+| **`device.system.power`** | `uptime: 824s`, `lastRebootReason: "software"` | `uptime: 114s`, `lastRebootReason: "hardware"` |
+| **Local TLS certificate** | Shared Sagemcom cert (`2021–2050`, serial `FDE566D95E12B816`) | Identical shared Sagemcom cert (`SHA-256: 8B:38:0B:…:E4:3C:5B`) |
+
+### Companion App Correlation
+In the decompiled Android APK, `PodConstant.DEVICE_INFO_PROVISION_STATE_BRICKED = "bricked"` is enforced as a hard blocker in **both** `FirmwareUpdateFragment.java:116` **and** `SpeakerManageFragment.java:236`. Consequently, even previously configured, Alexa-connected units cannot bypass the lockout through the official companion app or resume normal operation after rebooting.
+
+### Sanitized Live JSON-RPC Dump — Unit #2
+
+```json
+{
+  "peer_cert_info": {
+    "present": true,
+    "sha256": "8B:38:0B:BD:21:B6:CB:C0:51:AF:DB:EB:5C:A0:2F:AA:D4:21:0D:52:FB:F3:3F:02:44:E0:30:09:7F:E4:3C:5B",
+    "size_bytes": 1063,
+    "subject": "C=FR, ST=Hauts-de-Seine, L=Rueil-Malmaison, O=Sagemcom Broadband SAS, OU=AVS, CN=ISS, emailAddress=support.iss@sagemcom.com",
+    "issuer": "C=FR, ST=Hauts-de-Seine, L=Rueil-Malmaison, O=Sagemcom Broadband SAS, OU=AVS, CN=ISS, emailAddress=support.iss@sagemcom.com",
+    "notBefore": "Jan 26 09:36:07 2021 GMT",
+    "notAfter": "Jan 19 09:36:07 2050 GMT",
+    "serial": "FDE566D95E12B816"
+  },
+  "device.information": {
+    "id": "SBDV01",
+    "name": "amplify",
+    "friendlyName": "amplify",
+    "serialNumber": "OQ2202801XXXXXX",
+    "provisionState": "bricked",
+    "productID": "3K",
+    "usageID": "02",
+    "defaultLanguage": "US"
+  },
+  "device.version": {
+    "api": "1.5.1",
+    "firmware": "3.2.107-p1",
+    "audio": "1.1.4",
+    "boot": "4.1.1"
+  },
+  "device.setup": {
+    "state": "stopped"
+  },
+  "device.updateInformation": {
+    "firmware": "N/A",
+    "upgrade": "Checking for update",
+    "api": "N/A",
+    "audio": "N/A"
+  },
+  "device.system": {
+    "disk": { "size": 56576, "free": 0 },
+    "cpu": {
+      "coreCount": 4,
+      "idle": 64.974515,
+      "system": 5.606729,
+      "user": 29.309044,
+      "iowait": 0.109712,
+      "loadAverage": "1.930000 , 0.700000 , 0.260000"
+    },
+    "memory": {
+      "total": 1010440,
+      "free": 681064,
+      "available": 815880,
+      "cached": 101104,
+      "buffers": 38332
+    },
+    "temperature": { "soc": 39.0, "mainBoard": 23.5 },
+    "power": { "uptime": 114, "lastRebootReason": "hardware" }
+  },
+  "network.information": {
+    "wireless": {
+      "ssid": "<HOME-WIFI-SSID>",
+      "bssid": "<ROUTER-BSSID>",
+      "secured": true,
+      "band": "5GHz",
+      "channel": 44,
+      "quality": 45,
+      "security": [{ "auth": "wpa2-psk", "encryption": ["ccmp"] }],
+      "status": "connected"
+    },
+    "interface": {
+      "address": "<LAN-IP>",
+      "netmask": "255.255.255.0",
+      "gateway": "<LAN-GATEWAY>",
+      "hwaddress": "E4:C0:E2:XX:XX:XX",
+      "dns": ["8.8.8.8", "8.8.4.4", "<LAN-GATEWAY>"]
+    },
+    "internet": true
+  },
+  "network.getWirelessProfiles": [
+    {
+      "ssid": "<HOME-WIFI-SSID>",
+      "bssid": "0:0:0:0:0:0",
+      "secured": true,
+      "connected": true
+    }
+  ],
+  "audio.source": { "type": "none" },
+  "audio.mute": { "enabled": false },
+  "audio.volume": { "speaker": 50, "alerts": 50 },
+  "audio.capabilities": {
+    "presets": [
+      "TV Movies",
+      "Music Punchy",
+      "Music Punchy/Fidelity",
+      "Music Fidelity",
+      "TV Speech Mode",
+      "TV Sports Mode"
+    ],
+    "sources": ["none", "streaming", "linein", "spdifin", "wireless"]
+  },
+  "bluetooth.state": { "enabled": true, "visible": false },
+  "bluetooth.information": { "hwaddress": "E4:C0:E2:XX:XX:YY" },
+  "bluetooth.devices": [
+    { "name": "<PAIRED-TV-1>", "hwaddress": "XX:XX:XX:XX:XX:01", "type": "audio-card", "connected": false },
+    { "name": "<PAIRED-PHONE-1>", "hwaddress": "XX:XX:XX:XX:XX:02", "type": "phone", "connected": false },
+    { "name": "<PAIRED-PHONE-2>", "hwaddress": "XX:XX:XX:XX:XX:03", "type": "phone", "connected": false },
+    { "name": "<PAIRED-DEVICE-4>", "hwaddress": "XX:XX:XX:XX:XX:04", "type": "undefined", "connected": false },
+    { "name": "<PAIRED-PHONE-3>", "hwaddress": "XX:XX:XX:XX:XX:05", "type": "phone", "connected": false },
+    { "name": "<PAIRED-TV-2>", "hwaddress": "XX:XX:XX:XX:XX:06", "type": "audio-card", "connected": false },
+    { "name": "<PAIRED-PHONE-4>", "hwaddress": "XX:XX:XX:XX:XX:07", "type": "phone", "connected": false }
+  ],
+  "player.state": { "state": "stopped" },
+  "player.metadata": {},
+  "player.position": { "position": 0 },
+  "group.state": {
+    "state": "single",
+    "backend": { "state": "unknown", "code": 0 }
+  },
+  "avs.state": {
+    "type": "LWA",
+    "connection": "connected",
+    "auth": "refreshed"
+  },
+  "avs.settings": {
+    "language": "en-US"
+  }
+}
+```
+
+---
+
+## 6. Finding 4: Local JSON-RPC Interface Exposes No Setup or Update Bypass
 
 ### `device.setup` State Machine Probe
 Out of ~280 candidate strings tested against `device.setup` (`{"state": "<candidate>"}`), only **three** values were recognized as valid enum members; every other value returned `code=-1000 ("Invalid values")`:
@@ -222,7 +384,7 @@ OK   device.updateInformation {"cancel": true}      -> {"firmware":"N/A","upgrad
 
 ---
 
-## 6. Finding 4: Packet Capture Evidence (`tcpdump`)
+## 7. Finding 5: Packet Capture Evidence (`tcpdump`)
 
 Three full-packet captures were recorded on macOS Internet Sharing (`bridge100`, speaker DHCP lease `192.168.234.12`, gateway `192.168.234.1`).
 
@@ -288,7 +450,7 @@ Unique DNS queries from speaker (192.168.234.12):
 
 ---
 
-## 7. Finding 5: Strict TLS CA Validation (`openssl s_server`)
+## 8. Finding 6: Strict TLS CA Validation (`openssl s_server`)
 
 Running a local TLS listener with a self-signed certificate for `CN=pod.bpe.ott.alticeusa.net` on `192.168.234.1:443`:
 
@@ -315,7 +477,7 @@ error:0A000418:SSL routines:ssl3_read_bytes:tlsv1 alert unknown ca:ssl/record/re
 
 ---
 
-## 8. Reproducibility
+## 9. Reproducibility
 
 1. Connect the speaker to a test Wi-Fi network (e.g., macOS Internet Sharing on `bridge100`).
 2. Inspect live speaker state with `amplifyctl`:
@@ -334,14 +496,14 @@ error:0A000418:SSL routines:ssl3_read_bytes:tlsv1 alert unknown ca:ssl/record/re
    ```sh
    ./scripts/refresh-dnsmasq.sh
    ```
-5. Optionally verify strict TLS validation with `openssl s_server` as shown in Section 7.
+5. Optionally verify strict TLS validation with `openssl s_server` as shown in Section 8.
 
 ---
 
-## 9. Requested Remediation
+## 10. Requested Remediation
 
-Because outright-purchased consumer audio hardware should not be rendered unusable for **local, offline wired playback** by a discontinued or IP-restricted backend server, the requested remediation from Altice USA / Optimum is one of the following:
+Because outright-purchased consumer audio hardware should not be rendered unusable for **local, offline wired playback** by a discontinued or IP-restricted backend server—affecting both factory-reset units (`provisionState: "unknown"`, `device.setup: "started"`) and previously configured units (`provisionState: "bricked"`, `device.setup: "stopped"`)—the requested remediation from Altice USA / Optimum is one of the following:
 
-1. **Restore / open provisioning access** on `pod.bpe.ott.alticeusa.net` (`167.206.12.28:443`) so legitimately owned `SBDV01` speakers can complete setup and exit `device.setup: "started"`.
+1. **Restore / open provisioning access** on `pod.bpe.ott.alticeusa.net` (`167.206.12.28:443`) so legitimately owned `SBDV01` speakers can clear `provisionState: "unknown"` / `"bricked"`, complete setup, and exit `device.setup: "started"`.
 2. **Release a final offline-unlock ("sunset") firmware update** (similar to other discontinued smart devices) that removes the cloud provisioning gate and allows local Optical S/PDIF, line-in, and Bluetooth audio playback without backend activation.
 3. **Provide compensation / refund** to owners of outright-purchased hardware rendered non-functional by the server shutdown or companion app abandonment.

@@ -1,12 +1,14 @@
 # Amplifyctl-cli
 
-A zero-dependency Python 3 CLI and interactive shell for setting up, configuring, and exploring **Altice Amplify** (`SBDV01`) smart speakers over their local JSON-RPC 2.0 `wss://` interface—and documenting why factory-reset units purchased outright are currently locked out of even **offline wired Optical/S/PDIF audio** by unreachable Altice provisioning servers.
+A zero-dependency Python 3 CLI and interactive shell for setting up, configuring, and exploring **Altice Amplify** (`SBDV01`) smart speakers over their local JSON-RPC 2.0 `wss://` interface—and documenting why **both** factory-reset units and previously set-up units (explicitly marked `provisionState: "bricked"`) purchased outright are currently locked out of normal operation and even **offline wired Optical/S/PDIF audio** by unreachable Altice provisioning servers.
 
 ## Cloud Provisioning Lockout — Evidence Summary
 
 > **Full regulator-ready technical report & sanitized logs:** [docs/provisioning-lockout-report.md](docs/provisioning-lockout-report.md)
 
-Packet captures (`tcpdump`), TLS handshake logs (`openssl s_server`), live JSON-RPC probing, and companion app analysis conducted on December 20, 2026 (`SBDV01`, firmware `3.2.107-p1`, boot `4.1.1`, API `1.5.1`) show that:
+Packet captures (`tcpdump`), TLS handshake logs (`openssl s_server`), live JSON-RPC probing across **two separate units**, and companion app analysis conducted on December 20, 2026 (`SBDV01`, firmware `3.2.107-p1`, boot `4.1.1`, API `1.5.1`) show that:
+
+- **Previously configured units are actively marked `"bricked"`:** A second Amplify that had already completed setup (`device.setup: "stopped"`), carries audio DSP firmware `1.1.4`, remains **connected to Amazon Alexa** (`avs.state: connected / refreshed`), and retains 7 paired Bluetooth devices now explicitly reports **`provisionState: "bricked"`** while stuck at `upgrade: "Checking for update"` after a hardware reboot—blocking management in the companion app (`SpeakerManageFragment.java:236`) as well.
 
 - **Offline wired audio is software-gated:** Optical S/PDIF is detected (`audio.source: "spdifin"`, `audio.mute: false`), and incoming audio briefly plays **whenever the speaker unmutes to announce a setup prompt**, then immediately re-mutes. The hardware/DSP path works; firmware holds audio muted because `device.setup` is stuck at `"started"` and `provisionState` is `"unknown"`.
 - **Provisioning host drops all connections:** `pod.bpe.ott.alticeusa.net` (`167.206.12.28:443`, Cablevision/Optimum IP space) dropped **17/17 TCP `SYN` packets** (0 `SYN-ACK`s) across 6 attempts while baseline internet checks (`spectrum.s3.amazonaws.com`, `checkip.amazonaws.com`, `pool.ntp.org`, and Sagemcom's `telemetry.demonstrator.sgc-services.com`) all succeeded.
