@@ -397,6 +397,11 @@ class AmplifyShell(cmd.Cmd):
             return
         print(f"Live events: {'on' if self._events_on else 'off'}")
 
+    def do_clear(self, _arg: str) -> None:
+        """Clear the terminal screen."""
+        sys.stdout.write("\033[2J\033[H")
+        sys.stdout.flush()
+
     def do_quit(self, _arg: str) -> bool:
         """Exit the shell."""
         return True

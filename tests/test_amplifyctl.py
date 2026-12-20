@@ -525,6 +525,13 @@ class TestAmplifyClientAndCLI(unittest.TestCase):
             self.assertEqual(uri, DEFAULT_SOFTAP_URI)
             m_disc.assert_not_called()
 
+    def test_shell_do_clear(self) -> None:
+        shell = cli.AmplifyShell.__new__(cli.AmplifyShell)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            shell.do_clear("")
+        self.assertEqual(buf.getvalue(), "\033[2J\033[H")
+
     def test_format_exc_timeout(self) -> None:
         msg = cli._format_exc(
             asyncio.TimeoutError(),

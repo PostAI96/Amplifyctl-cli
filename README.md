@@ -144,6 +144,7 @@ Key commands inside the interactive shell:
 | `methods` | List all known JSON-RPC methods and UI exposure status |
 | `rpc <method> [json_params]` | Send any raw JSON-RPC 2.0 request |
 | `events [on\|off]` | Toggle live push-notification printing |
+| `clear` | Clear the terminal screen |
 
 ## TLS & Certificate Pinning
 
