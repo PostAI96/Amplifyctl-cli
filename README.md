@@ -1,6 +1,20 @@
 # Amplifyctl-cli
 
-A zero-dependency Python 3 CLI and interactive shell for setting up, configuring, and exploring **Altice Amplify** smart speakers over their local JSON-RPC 2.0 `wss://` interface.
+A zero-dependency Python 3 CLI and interactive shell for setting up, configuring, and exploring **Altice Amplify** (`SBDV01`) smart speakers over their local JSON-RPC 2.0 `wss://` interface—and documenting why factory-reset units purchased outright are currently locked out of even **offline wired Optical/S/PDIF audio** by unreachable Altice provisioning servers.
+
+## Cloud Provisioning Lockout — Evidence Summary
+
+> **Full regulator-ready technical report & sanitized logs:** [docs/provisioning-lockout-report.md](docs/provisioning-lockout-report.md)
+
+Packet captures (`tcpdump`), TLS handshake logs (`openssl s_server`), live JSON-RPC probing, and companion app analysis conducted on December 20, 2026 (`SBDV01`, firmware `3.2.107-p1`, boot `4.1.1`, API `1.5.1`) show that:
+
+- **Offline wired audio is software-gated:** Optical S/PDIF is detected (`audio.source: "spdifin"`, `audio.mute: false`), and incoming audio briefly plays **whenever the speaker unmutes to announce a setup prompt**, then immediately re-mutes. The hardware/DSP path works; firmware holds audio muted because `device.setup` is stuck at `"started"` and `provisionState` is `"unknown"`.
+- **Provisioning host drops all connections:** `pod.bpe.ott.alticeusa.net` (`167.206.12.28:443`, Cablevision/Optimum IP space) dropped **17/17 TCP `SYN` packets** (0 `SYN-ACK`s) across 6 attempts while baseline internet checks (`spectrum.s3.amazonaws.com`, `checkip.amazonaws.com`, `pool.ntp.org`, and Sagemcom's `telemetry.demonstrator.sgc-services.com`) all succeeded.
+- **Secondary Altice host is live but does not clear setup:** `pod.alticeplatform.com` (`162.216.61.42:443`) serves an active **Feb 27, 2026 – Feb 28, 2027** Sectigo cert and completes TLS 1.2 (389 B reply on 123 B request; `RST` on 400 B requests), yet leaves `provisionState: "unknown"` and `device.setup: "started"`.
+- **Strict TLS validation & no local bypass:** Redirecting `pod.bpe.ott.alticeusa.net` via `dnsmasq` to a closed port triggers an infinite retry backoff (`2s → 64s`); redirecting to a local self-signed HTTPS listener triggers **`fatal unknown_ca` (SSL alert 48)**; and the local `/ws-proxy/` API has no method to cancel `"Checking for update"` or exit `device.setup: "started"` (`stopped`/`connected` return `-1001: Invalid state transition`).
+- **Expired companion app certificate:** The official Android app (`com.alticeusa.amplify` v1.3.0.6, `versionCode=31`) bundles a self-signed Sagemcom CA (`assets/icepony.cer`) that expired on **April 22, 2021**.
+
+Helper scripts for reproducing the DNS/TLS diagnostics on macOS are included in [`scripts/`](scripts/) ([`configure-dnsmasq.sh`](scripts/configure-dnsmasq.sh) and [`refresh-dnsmasq.sh`](scripts/refresh-dnsmasq.sh)).
 
 ## History of the Altice Amplify
 
@@ -173,7 +187,8 @@ python3 -m unittest discover -s tests -v
 
 ## Documentation
 
-See [docs/protocol-and-cli.md](docs/protocol-and-cli.md) for the complete JSON-RPC 2.0 protocol reference, method catalog, and additional usage details.
+- [docs/provisioning-lockout-report.md](docs/provisioning-lockout-report.md) — Formal technical report, sanitized packet-capture summaries, live JSON-RPC probe results, TLS `unknown_ca` log, and requested remediation.
+- [docs/protocol-and-cli.md](docs/protocol-and-cli.md) — Complete JSON-RPC 2.0 protocol reference, method catalog (including newly discovered live RPCs), and additional usage details.
 
 ## Disclaimer
 

@@ -2,6 +2,8 @@
 
 This document summarizes the local control and Wi-Fi provisioning protocol reverse-engineered from `com.alticeusa.amplify.apk` (v1.3.0.6, `versionCode=31`) and documents how to use `amplifyctl`.
 
+> **See also:** [provisioning-lockout-report.md](provisioning-lockout-report.md) for packet-capture evidence and diagnostic logs covering the backend servers (`pod.bpe.ott.alticeusa.net:443` and `pod.alticeplatform.com:443`), strict TLS validation (`fatal unknown_ca`), and the setup-mode audio gate.
+
 ## 1. Transport, Certificate & Discovery
 
 | Property | Value | Source |

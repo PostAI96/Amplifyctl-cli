@@ -329,11 +329,11 @@ Timestamp     A/R    Flags  if Domain               Service Type         Instanc
             "DATE: ---Sun 20 Dec 2026---\r\n"
             "11:35:50.736  ...STARTING...\r\n"
             "Timestamp     A/R    Flags  if Domain               Service Type         Instance Name\r\n"
-            "11:35:50.737  Add        2  14 local.               _wss._tcp.           amplify [80:20:DA:32:B0:7D]\r\n"
+            "11:35:50.737  Add        2  14 local.               _wss._tcp.           amplify [80:20:DA:00:11:22]\r\n"
         )
         self.assertEqual(
             parse_dnssd_browse_output(sample.replace("\r\n", "\n")),
-            ["amplify [80:20:DA:32:B0:7D]"],
+            ["amplify [80:20:DA:00:11:22]"],
         )
 
     def test_parse_dnssd_lookup_output(self) -> None:
@@ -348,8 +348,8 @@ DATE: ---Sun 20 Dec 2026---
 
     def test_parse_dnssd_lookup_output_escaped(self) -> None:
         sample = (
-            "Lookup amplify [80:20:DA:32:B0:7D]._wss._tcp.local.\n"
-            "11:36:07.397  amplify\\032[80:20:DA:32:B0:7D]._wss._tcp.local. "
+            "Lookup amplify [80:20:DA:00:11:22]._wss._tcp.local.\n"
+            "11:36:07.397  amplify\\032[80:20:DA:00:11:22]._wss._tcp.local. "
             "can be reached at amplify.local.:12345 (interface 14)\n"
         )
         self.assertEqual(parse_dnssd_lookup_output(sample), ("amplify.local", 12345))
@@ -357,13 +357,13 @@ DATE: ---Sun 20 Dec 2026---
     def test_parse_dnssd_addr_output_hex_flags(self) -> None:
         sample_hex_num = (
             "Timestamp     A/R  Flags         IF  Hostname              Address         TTL\n"
-            "11:36:24.528  Add  40000002      14  amplify.local.        192.168.1.162   120\n"
+            "11:36:24.528  Add  40000002      14  amplify.local.        192.0.2.162     120\n"
         )
         sample_hex_alpha = (
             "Timestamp     A/R  Flags         IF  Hostname              Address         TTL\n"
             "11:36:24.528  Add  4000000a      14  amplify.local.        10.0.0.42       120\n"
         )
-        self.assertEqual(parse_dnssd_addr_output(sample_hex_num), "192.168.1.162")
+        self.assertEqual(parse_dnssd_addr_output(sample_hex_num), "192.0.2.162")
         self.assertEqual(parse_dnssd_addr_output(sample_hex_alpha), "10.0.0.42")
         self.assertIsNone(parse_dnssd_addr_output("no address here"))
 

@@ -5,6 +5,12 @@ manifest.json
 icon.png
 decompiled/
 
+# Local packet captures and raw diagnostic dumps (contain private LAN traffic)
+*.pcap
+*.pcapng
+AmplifySSL.txt
+dnsmasqcaviats.txt
+
 # Python & packaging
 __pycache__/
 *.py[cod]
