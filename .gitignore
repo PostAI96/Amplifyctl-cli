@@ -1,0 +1,18 @@
+# APK / XAPK and decompiled assets (kept locally, never committed)
+*.apk
+*.xapk
+manifest.json
+icon.png
+decompiled/
+
+# Python & packaging
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# OS files
+.DS_Store
