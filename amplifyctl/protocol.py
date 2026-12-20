@@ -145,7 +145,7 @@ class SocketCommand(Enum):
                 "state",
                 "str",
                 "Setup state",
-                choices=("started", "stopped", "done", "completed", "finished", "idle"),
+                choices=("started", "connected", "stopped"),
             ),
         ),
     )
@@ -218,7 +218,7 @@ class SocketCommand(Enum):
                 "type",
                 "str",
                 "Input source type",
-                choices=("none", "optical", "spdif", "bluetooth", "linein", "aux", "wifi"),
+                choices=("none", "streaming", "linein", "spdifin", "wireless"),
             ),
         ),
     )
@@ -231,6 +231,14 @@ class SocketCommand(Enum):
         category="Audio",
         supports_get=True,
         params=(ParamSpec("enabled", "bool", "Mute enabled"),),
+    )
+    AUDIO_CAPABILITIES = CommandSpec(
+        5005,
+        "audio.capabilities",
+        "Get supported audio presets and input sources",
+        "request",
+        False,
+        category="Audio",
     )
 
     # Bluetooth
@@ -313,6 +321,14 @@ class SocketCommand(Enum):
         False,
         category="Player",
     )
+    PLAYER_POSITION = CommandSpec(
+        8007,
+        "player.position",
+        "Get current playback position",
+        "request",
+        False,
+        category="Player",
+    )
 
     # Group
     GROUP_STATE = CommandSpec(
@@ -355,6 +371,16 @@ class SocketCommand(Enum):
         True,
         category="Alexa / AVS",
         confirm=True,
+    )
+    AVS_SETTINGS = CommandSpec(
+        4004,
+        "avs.settings",
+        "Get or set Alexa language settings",
+        "request",
+        False,
+        category="Alexa / AVS",
+        supports_get=True,
+        params=(ParamSpec("language", "str", "AVS locale/language (e.g. en-US)"),),
     )
 
     # Notifications

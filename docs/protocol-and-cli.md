@@ -64,9 +64,11 @@ Probing a live Amplify (`SBDV01`, firmware `3.2.107-p1`, API `1.5.1`) revealed a
 
 | ID | Method | Category | Notes |
 | ---: | --- | --- | --- |
-| 2007 | `device.setup` | Device | Returns `{"state": "started"}` in setup mode |
-| 5003 | `audio.source` | Audio | Active input source (e.g. `{"type": "none"}`) |
+| 2007 | `device.setup` | Device | Valid `state` enum: `started`, `connected`, `stopped` (firmware rejects `started` → `stopped`/`connected` with `-1001 Invalid state transition`) |
+| 4004 | `avs.settings` | Alexa / AVS | Language settings (e.g. `{"language": "en-US"}`) |
+| 5003 | `audio.source` | Audio | Active input source (`none`, `streaming`, `linein`, `spdifin`, `wireless`) |
 | 5004 | `audio.mute` | Audio | Mute state (`{"enabled": false}`) |
+| 5005 | `audio.capabilities` | Audio | Supported `sources` (`none`, `streaming`, `linein`, `spdifin`, `wireless`) and `presets` (`TV Movies`, `Music Punchy`, `Music Punchy/Fidelity`, `Music Fidelity`, `TV Speech Mode`, `TV Sports Mode`) |
 | 7001 | `bluetooth.state` | Bluetooth | Radio/discoverability (`{"enabled": true, "visible": false}`) |
 | 7002 | `bluetooth.information` | Bluetooth | Bluetooth hardware address (`hwaddress`) |
 | 7003 | `bluetooth.devices` | Bluetooth | Paired/known Bluetooth devices |
@@ -76,6 +78,7 @@ Probing a live Amplify (`SBDV01`, firmware `3.2.107-p1`, API `1.5.1`) revealed a
 | 8004 | `player.pause` | Player | Pause playback |
 | 8005 | `player.next` | Player | Next track |
 | 8006 | `player.previous` | Player | Previous track |
+| 8007 | `player.position` | Player | Current playback position (`{"position": 0}`) |
 | 9001 | `group.state` | Group | Group/multiroom state (`single`, backend status) |
 
 ## 4. Using `amplifyctl`
