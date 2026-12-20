@@ -35,13 +35,28 @@ def _parse_json_arg(raw: str | None) -> Any:
     return json.loads(raw)
 
 
+def _format_exc(exc: BaseException, *, uri: str | None = None, timeout: float | None = None) -> str:
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        if uri and timeout is not None:
+            return f"Timed out connecting to {uri} after {timeout:g}s"
+        if uri:
+            return f"Timed out connecting to {uri}"
+        return "Operation timed out"
+    msg = str(exc)
+    return msg if msg else type(exc).__name__
+
+
 def _resolve_target_uri(args: argparse.Namespace) -> str:
     if getattr(args, "uri", None):
         return str(args.uri)
     if getattr(args, "host", None):
         return build_ws_uri(str(args.host), int(args.port))
+    if getattr(args, "softap", False):
+        return DEFAULT_SOFTAP_URI
+
+    discover_timeout = float(getattr(args, "discover_timeout", 2.5))
     if getattr(args, "discover", False):
-        speakers = discover_speakers(timeout=float(args.discover_timeout))
+        speakers = discover_speakers(timeout=discover_timeout)
         if not speakers:
             raise RuntimeError("No Amplify speakers found via mDNS (_wss._tcp). Use --softap or --host.")
         if len(speakers) > 1:
@@ -49,8 +64,24 @@ def _resolve_target_uri(args: argparse.Namespace) -> str:
             for idx, sp in enumerate(speakers, 1):
                 sys.stderr.write(f"  {idx}. {sp.name} ({sp.ws_uri})\n")
         return speakers[0].ws_uri
-    if getattr(args, "softap", False):
+
+    if getattr(args, "command", None) == "setup":
         return DEFAULT_SOFTAP_URI
+
+    # Default for shell and LAN commands: try mDNS first, then fall back to SoftAP.
+    try:
+        speakers = discover_speakers(timeout=discover_timeout)
+    except Exception:
+        speakers = []
+    if speakers:
+        if len(speakers) > 1:
+            sys.stderr.write("Multiple speakers found; using the first one:\n")
+            for idx, sp in enumerate(speakers, 1):
+                sys.stderr.write(f"  {idx}. {sp.name} ({sp.ws_uri})\n")
+        return speakers[0].ws_uri
+    sys.stderr.write(
+        f"No Amplify speaker found via mDNS; falling back to SoftAP ({DEFAULT_SOFTAP_URI})...\n"
+    )
     return DEFAULT_SOFTAP_URI
 
 
@@ -180,7 +211,7 @@ class AmplifyShell(cmd.Cmd):
             else:
                 print("OK")
         except (RpcError, ValueError, RuntimeError, ConnectionError, asyncio.TimeoutError) as exc:
-            print(f"Error: {exc}")
+            print(f"Error: {_format_exc(exc)}")
         except json.JSONDecodeError as exc:
             print(f"Invalid JSON: {exc}")
 
@@ -209,7 +240,7 @@ class AmplifyShell(cmd.Cmd):
         try:
             self.connect()
         except Exception as exc:
-            print(f"Reconnect failed: {exc}")
+            print(f"Reconnect failed: {_format_exc(exc, uri=self._uri, timeout=self._client.timeout)}")
 
     def do_cert(self, _arg: str) -> None:
         """Show the speaker's TLS certificate details and SHA-256 fingerprint."""
@@ -379,41 +410,93 @@ class AmplifyShell(cmd.Cmd):
         return True
 
 
+def _add_json_arg(parser: argparse.ArgumentParser, *, suppress_defaults: bool = False) -> None:
+    d = argparse.SUPPRESS if suppress_defaults else False
+    parser.add_argument("--json", action="store_true", default=d, help="Output raw JSON")
+
+
+def _add_connection_args(parser: argparse.ArgumentParser, *, suppress_defaults: bool = False) -> None:
+    conn = parser.add_argument_group("connection options")
+    d_false = argparse.SUPPRESS if suppress_defaults else False
+    d_none = argparse.SUPPRESS if suppress_defaults else None
+    conn.add_argument(
+        "--softap",
+        action="store_true",
+        default=d_false,
+        help=f"Connect to SoftAP default ({DEFAULT_SOFTAP_URI})",
+    )
+    conn.add_argument("--host", default=d_none, help="Speaker hostname or IP address")
+    conn.add_argument(
+        "--port",
+        type=int,
+        default=argparse.SUPPRESS if suppress_defaults else SOFTAP_PORT,
+        help=f"Speaker WSS port (default: {SOFTAP_PORT})",
+    )
+    conn.add_argument("--uri", default=d_none, help="Full WebSocket URI (e.g. wss://<speaker-ip>:12345/ws-proxy/)")
+    conn.add_argument(
+        "--discover",
+        action="store_true",
+        default=d_false,
+        help="Auto-discover speaker via mDNS (_wss._tcp)",
+    )
+    conn.add_argument(
+        "--discover-timeout",
+        type=float,
+        default=argparse.SUPPRESS if suppress_defaults else 2.5,
+        help="mDNS discovery timeout in seconds (default: 2.5)",
+    )
+    conn.add_argument(
+        "--auth",
+        default=argparse.SUPPRESS if suppress_defaults else DEFAULT_BASIC_AUTH,
+        help="HTTP Basic auth 'user:pass' for WebSocket upgrade (default: admin:admin; '' to disable)",
+    )
+    conn.add_argument("--pin-sha256", default=d_none, help="Pin expected speaker TLS certificate SHA-256 fingerprint")
+    conn.add_argument(
+        "--strict-tls",
+        action="store_true",
+        default=d_false,
+        help="Enforce standard TLS hostname and expiry verification",
+    )
+    conn.add_argument("--ca-file", default=d_none, help="Path to CA bundle for TLS verification")
+    conn.add_argument(
+        "--legacy-tls",
+        action="store_true",
+        default=d_false,
+        help="Enable DEFAULT:@SECLEVEL=1 ciphers for older TLS stacks",
+    )
+    conn.add_argument(
+        "--timeout",
+        type=float,
+        default=argparse.SUPPRESS if suppress_defaults else 10.0,
+        help="Connection/RPC timeout in seconds",
+    )
+    _add_json_arg(conn, suppress_defaults=suppress_defaults)  # type: ignore[arg-type]
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="amplifyctl",
         description="CLI and interactive shell for setting up and controlling Altice Amplify speakers.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    _add_connection_args(parser, suppress_defaults=False)
 
-    conn = parser.add_argument_group("connection options")
-    conn.add_argument("--softap", action="store_true", help=f"Connect to SoftAP default ({DEFAULT_SOFTAP_URI})")
-    conn.add_argument("--host", help="Speaker hostname or IP address")
-    conn.add_argument("--port", type=int, default=SOFTAP_PORT, help=f"Speaker WSS port (default: {SOFTAP_PORT})")
-    conn.add_argument("--uri", help="Full WebSocket URI (e.g. wss://192.168.1.50:12345/ws-proxy/)")
-    conn.add_argument("--discover", action="store_true", help="Auto-discover speaker via mDNS (_wss._tcp)")
-    conn.add_argument("--discover-timeout", type=float, default=4.0, help="mDNS discovery timeout in seconds")
-    conn.add_argument(
-        "--auth",
-        default=DEFAULT_BASIC_AUTH,
-        help="HTTP Basic auth 'user:pass' for WebSocket upgrade (default: admin:admin; '' to disable)",
-    )
-    conn.add_argument("--pin-sha256", help="Pin expected speaker TLS certificate SHA-256 fingerprint")
-    conn.add_argument("--strict-tls", action="store_true", help="Enforce standard TLS hostname and expiry verification")
-    conn.add_argument("--ca-file", help="Path to CA bundle for TLS verification")
-    conn.add_argument("--legacy-tls", action="store_true", help="Enable DEFAULT:@SECLEVEL=1 ciphers for older TLS stacks")
-    conn.add_argument("--timeout", type=float, default=10.0, help="Connection/RPC timeout in seconds")
-    conn.add_argument("--json", action="store_true", help="Output raw JSON")
+    # Parent parsers allow flags to appear either before or after subcommands.
+    conn_parent = argparse.ArgumentParser(add_help=False)
+    _add_connection_args(conn_parent, suppress_defaults=True)
+
+    json_parent = argparse.ArgumentParser(add_help=False)
+    _add_json_arg(json_parent, suppress_defaults=True)
 
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_disc = sub.add_parser("discover", help="Discover Amplify speakers via mDNS (_wss._tcp)")
+    p_disc = sub.add_parser("discover", parents=[json_parent], help="Discover Amplify speakers via mDNS (_wss._tcp)")
     p_disc.add_argument("--timeout", dest="mdns_timeout", type=float, default=4.0, help="Browse duration (seconds)")
     p_disc.add_argument("--all", action="store_true", help="Show all _wss._tcp services, not only 'amplify'")
 
-    sub.add_parser("shell", help="Launch interactive REPL shell")
+    sub.add_parser("shell", parents=[conn_parent], help="Launch interactive REPL shell")
 
-    p_setup = sub.add_parser("setup", help="Run guided SoftAP Wi-Fi provisioning")
+    p_setup = sub.add_parser("setup", parents=[conn_parent], help="Run guided SoftAP Wi-Fi provisioning")
     p_setup.add_argument("--ssid", help="Target Wi-Fi SSID")
     p_setup.add_argument("--password", help="Target Wi-Fi passphrase")
     p_setup.add_argument("--bssid", help="Target AP BSSID")
@@ -421,56 +504,60 @@ def _build_parser() -> argparse.ArgumentParser:
     p_setup.add_argument("--skip-rediscovery", action="store_true", help="Skip mDNS rediscovery after joining")
     p_setup.add_argument("--status-timeout", type=float, default=45.0, help="Timeout waiting for wireless status")
 
-    sub.add_parser("info", help="Get device.information")
-    sub.add_parser("version", help="Get device.version")
-    sub.add_parser("system", help="Get device.system (not exposed in app UI)")
-    sub.add_parser("net", help="Get network.information")
-    sub.add_parser("cert", help="Show speaker TLS certificate info and SHA-256 fingerprint")
-    sub.add_parser("methods", help="List known JSON-RPC 2.0 methods and notifications")
+    sub.add_parser("info", parents=[conn_parent], help="Get device.information")
+    sub.add_parser("version", parents=[conn_parent], help="Get device.version")
+    sub.add_parser("system", parents=[conn_parent], help="Get device.system (not exposed in app UI)")
+    sub.add_parser("net", parents=[conn_parent], help="Get network.information")
+    sub.add_parser("cert", parents=[conn_parent], help="Show speaker TLS certificate info and SHA-256 fingerprint")
+    sub.add_parser("methods", parents=[json_parent], help="List known JSON-RPC 2.0 methods and notifications")
 
-    p_wifi = sub.add_parser("wifi", help="Wi-Fi management commands")
+    p_wifi = sub.add_parser("wifi", parents=[conn_parent], help="Wi-Fi management commands")
     wifi_sub = p_wifi.add_subparsers(dest="wifi_cmd", required=True)
-    wifi_sub.add_parser("scan", help="Scan nearby Wi-Fi networks")
-    wifi_sub.add_parser("profiles", help="List stored Wi-Fi profiles (not exposed in app UI)")
-    p_join = wifi_sub.add_parser("join", help="Configure and join a Wi-Fi network")
+    wifi_sub.add_parser("scan", parents=[conn_parent], help="Scan nearby Wi-Fi networks")
+    wifi_sub.add_parser("profiles", parents=[conn_parent], help="List stored Wi-Fi profiles (not exposed in app UI)")
+    p_join = wifi_sub.add_parser("join", parents=[conn_parent], help="Configure and join a Wi-Fi network")
     p_join.add_argument("ssid", help="Network SSID")
     p_join.add_argument("--password", help="Network passphrase")
     p_join.add_argument("--bssid", help="Optional BSSID")
     p_join.add_argument("--security", help="Optional security string")
-    p_enable = wifi_sub.add_parser("enable", help="Enable a stored Wi-Fi profile (raw JSON params)")
+    p_enable = wifi_sub.add_parser(
+        "enable", parents=[conn_parent], help="Enable a stored Wi-Fi profile (raw JSON params)"
+    )
     p_enable.add_argument("params", nargs="?", help="JSON params string")
-    p_forget = wifi_sub.add_parser("forget", help="Forget a stored Wi-Fi profile (raw JSON params)")
+    p_forget = wifi_sub.add_parser(
+        "forget", parents=[conn_parent], help="Forget a stored Wi-Fi profile (raw JSON params)"
+    )
     p_forget.add_argument("params", nargs="?", help="JSON params string")
 
-    p_vol = sub.add_parser("volume", help="Get or set speaker volume")
+    p_vol = sub.add_parser("volume", parents=[conn_parent], help="Get or set speaker volume")
     p_vol.add_argument("level", nargs="?", type=int, help="Volume level (0-100)")
 
-    p_upd = sub.add_parser("update", help="Firmware update commands")
+    p_upd = sub.add_parser("update", parents=[conn_parent], help="Firmware update commands")
     upd_sub = p_upd.add_subparsers(dest="update_cmd", required=True)
-    upd_sub.add_parser("status", help="Query device.updateInformation")
-    p_upd_start = upd_sub.add_parser("start", help="Trigger device.upgrade")
+    upd_sub.add_parser("status", parents=[conn_parent], help="Query device.updateInformation")
+    p_upd_start = upd_sub.add_parser("start", parents=[conn_parent], help="Trigger device.upgrade")
     p_upd_start.add_argument("--yes", action="store_true", help="Skip confirmation prompt")
 
-    p_avs = sub.add_parser("avs", help="Alexa (AVS) commands")
+    p_avs = sub.add_parser("avs", parents=[conn_parent], help="Alexa (AVS) commands")
     avs_sub = p_avs.add_subparsers(dest="avs_cmd", required=True)
-    avs_sub.add_parser("status", help="Query avs.state")
-    p_avs_out = avs_sub.add_parser("logout", help="Call avs.logout")
+    avs_sub.add_parser("status", parents=[conn_parent], help="Query avs.state")
+    p_avs_out = avs_sub.add_parser("logout", parents=[conn_parent], help="Call avs.logout")
     p_avs_out.add_argument("--yes", action="store_true", help="Skip confirmation prompt")
 
-    p_reboot = sub.add_parser("reboot", help="Reboot the speaker")
+    p_reboot = sub.add_parser("reboot", parents=[conn_parent], help="Reboot the speaker")
     p_reboot.add_argument("--yes", action="store_true", help="Skip confirmation prompt")
 
-    p_reset = sub.add_parser("reset", help="Call device.reset")
+    p_reset = sub.add_parser("reset", parents=[conn_parent], help="Call device.reset")
     p_reset.add_argument("--all", dest="all_flag", action="store_true", help="Set all=true")
     p_reset.add_argument("--network", action="store_true", help="Set network=true")
     p_reset.add_argument("--bluetooth", action="store_true", help="Set bluetooth=true")
     p_reset.add_argument("--yes", action="store_true", help="Skip confirmation prompt")
 
-    p_rpc = sub.add_parser("rpc", help="Send a raw JSON-RPC 2.0 request")
+    p_rpc = sub.add_parser("rpc", parents=[conn_parent], help="Send a raw JSON-RPC 2.0 request")
     p_rpc.add_argument("method", help="JSON-RPC method name")
     p_rpc.add_argument("params", nargs="?", help="Optional JSON params string")
 
-    sub.add_parser("watch", help="Stream live server-pushed notifications")
+    sub.add_parser("watch", parents=[conn_parent], help="Stream live server-pushed notifications")
     return parser
 
 
@@ -636,7 +723,7 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             print()
         except Exception as exc:
-            sys.stderr.write(f"Connection failed: {exc}\n")
+            sys.stderr.write(f"Connection failed: {_format_exc(exc, uri=uri, timeout=float(args.timeout))}\n")
             return 1
         finally:
             shell.close()
@@ -647,5 +734,5 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except Exception as exc:
-        sys.stderr.write(f"Error: {exc}\n")
+        sys.stderr.write(f"Error: {_format_exc(exc, uri=uri, timeout=float(args.timeout))}\n")
         return 1

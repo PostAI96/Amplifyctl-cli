@@ -16,13 +16,16 @@ import threading
 import unittest
 from pathlib import Path
 
+from unittest import mock
+
 from amplifyctl import cli, commands
 from amplifyctl.discovery import (
+    DiscoveredSpeaker,
     parse_dnssd_addr_output,
     parse_dnssd_browse_output,
     parse_dnssd_lookup_output,
 )
-from amplifyctl.protocol import DEFAULT_BASIC_AUTH, RpcError, build_ws_uri
+from amplifyctl.protocol import DEFAULT_BASIC_AUTH, DEFAULT_SOFTAP_URI, RpcError, build_ws_uri
 from amplifyctl.setup import run_guided_setup
 from amplifyctl.transport import (
     OPCODE_CONT,
@@ -476,6 +479,8 @@ class TestAmplifyClientAndCLI(unittest.TestCase):
             (base + ["rpc", "device.system"], lambda d: d["uptime"] == 12345),
             (base + ["cert"], lambda d: d["sha256"] == self.cert_sha256),
             (base + ["reset", "--network", "--yes"], lambda d: d["reset"]["network"] is True),
+            (["info", "--uri", self.uri, "--json"], lambda d: d["id"] == "amp-001"),
+            (["volume", "40", "--uri", self.uri, "--json"], lambda d: d["speaker"] == 40),
         ]:
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
@@ -483,6 +488,51 @@ class TestAmplifyClientAndCLI(unittest.TestCase):
             self.assertEqual(rc, 0, msg=f"Command failed: {argv}")
             parsed = json.loads(out.getvalue())
             self.assertTrue(check(parsed), msg=f"Unexpected output for {argv}: {parsed}")
+
+    def test_trailing_flags_and_default_discovery(self) -> None:
+        parser = cli._build_parser()
+        args = parser.parse_args(["shell", "--discover"])
+        self.assertTrue(args.discover)
+        self.assertEqual(args.command, "shell")
+
+        args_both = parser.parse_args(["--json", "info", "--discover"])
+        self.assertTrue(args_both.json)
+        self.assertTrue(args_both.discover)
+
+        fake_sp = DiscoveredSpeaker(
+            name="amplify [00:11:22:33:44:55]",
+            host="amplify.local",
+            ip="192.168.1.99",
+            port=12345,
+            ws_uri="wss://192.168.1.99:12345/ws-proxy/",
+        )
+        with mock.patch("amplifyctl.cli.discover_speakers", return_value=[fake_sp]) as m_disc:
+            uri = cli._resolve_target_uri(parser.parse_args(["shell"]))
+            self.assertEqual(uri, fake_sp.ws_uri)
+            m_disc.assert_called_once()
+
+        stderr_buf = io.StringIO()
+        with (
+            mock.patch("amplifyctl.cli.discover_speakers", return_value=[]),
+            contextlib.redirect_stderr(stderr_buf),
+        ):
+            uri = cli._resolve_target_uri(parser.parse_args(["shell"]))
+            self.assertEqual(uri, DEFAULT_SOFTAP_URI)
+            self.assertIn("falling back to SoftAP", stderr_buf.getvalue())
+
+        with mock.patch("amplifyctl.cli.discover_speakers") as m_disc:
+            uri = cli._resolve_target_uri(parser.parse_args(["setup"]))
+            self.assertEqual(uri, DEFAULT_SOFTAP_URI)
+            m_disc.assert_not_called()
+
+    def test_format_exc_timeout(self) -> None:
+        msg = cli._format_exc(
+            asyncio.TimeoutError(),
+            uri="wss://192.168.99.45:12345/ws-proxy/",
+            timeout=10.0,
+        )
+        self.assertIn("Timed out connecting to wss://192.168.99.45:12345/ws-proxy/", msg)
+        self.assertIn("10s", msg)
 
 
 if __name__ == "__main__":

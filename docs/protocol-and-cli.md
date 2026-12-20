@@ -73,22 +73,25 @@ Run via either `python3 -m amplifyctl` or `./amplifyctl-cli`.
    This connects to `wss://192.168.99.45:12345/ws-proxy/`, records the speaker's `hwaddress`, scans nearby Wi-Fi networks, submits `network.setWirelessProfile`, watches `network.onWirelessStatusChanged`, and then waits for you to switch back to your home Wi-Fi to rediscover the speaker via mDNS `_wss._tcp.`.
 
 ### Discovery & LAN Control
+
+mDNS discovery is automatic by default for `shell` and LAN commands (falling back to SoftAP if no speaker is found), and connection flags (`--discover`, `--softap`, `--host`, `--uri`, `--json`, etc.) may be placed before or after any subcommand:
+
 ```sh
 # Discover speakers on your LAN
 python3 -m amplifyctl discover
 
 # Auto-discover and query info / version / network / volume
-python3 -m amplifyctl --discover info
-python3 -m amplifyctl --discover version
-python3 -m amplifyctl --discover net
-python3 -m amplifyctl --discover volume
-python3 -m amplifyctl --discover volume 35
+python3 -m amplifyctl info
+python3 -m amplifyctl version
+python3 -m amplifyctl net
+python3 -m amplifyctl volume
+python3 -m amplifyctl volume 35
 
 # Inspect the speaker's TLS certificate & SHA-256 fingerprint
-python3 -m amplifyctl --discover cert
+python3 -m amplifyctl cert
 
 # Pin that fingerprint on subsequent calls
-python3 -m amplifyctl --discover --pin-sha256 "<SHA256-FINGERPRINT>" info
+python3 -m amplifyctl --pin-sha256 "<SHA256-FINGERPRINT>" info
 
 # Or target a specific speaker explicitly (useful with multiple speakers or across VLANs)
 python3 -m amplifyctl --host <speaker-ip> info
@@ -96,9 +99,8 @@ python3 -m amplifyctl --host <speaker-ip> info
 
 ### Interactive Shell & Undocumented Feature Exploration
 ```sh
-python3 -m amplifyctl --softap shell
-# or on LAN:
-python3 -m amplifyctl --discover shell
+python3 -m amplifyctl shell            # Auto-discovers on LAN (falls back to SoftAP)
+python3 -m amplifyctl --softap shell   # Connect directly to SoftAP setup address
 ```
 Inside the shell:
 - `methods` — list all known methods and flag which ones are unused in the app UI
@@ -110,6 +112,6 @@ Inside the shell:
 
 For one-shot raw RPC or event streaming:
 ```sh
-python3 -m amplifyctl --discover rpc device.system
-python3 -m amplifyctl --discover watch
+python3 -m amplifyctl rpc device.system
+python3 -m amplifyctl watch
 ```

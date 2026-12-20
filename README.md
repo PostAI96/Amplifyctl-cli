@@ -33,7 +33,7 @@ This project grew out of a Gemini-assisted reverse-engineering session analyzing
 ## Features
 
 - **Zero Python dependencies** — Runs on Python 3.10+ standard library only (`asyncio`, `ssl`, `cmd`, `json`, etc.), so it works completely offline while connected to the speaker's SoftAP Wi-Fi.
-- **No hardcoded LAN IPs** — Uses mDNS (`_wss._tcp`) auto-discovery (`--discover`) on your home network and the built-in `--softap` flag during setup.
+- **No hardcoded LAN IPs** — Uses mDNS (`_wss._tcp`) auto-discovery automatically by default for `shell` and LAN commands (falling back to SoftAP if none is found), and accepts `--discover`, `--softap`, `--host`, etc. either before or after the subcommand.
 - **Guided SoftAP provisioning** — Walks through scanning Wi-Fi networks, joining your home SSID, watching live connection status notifications, and rediscovering the speaker on your LAN.
 - **Interactive REPL shell & raw RPC** — Persistent session with live push-notification streaming and raw JSON-RPC 2.0 calls for exploring undocumented speaker features.
 - **Explicit TLS controls** — Tolerates the speaker's expired local certificate by default, displays its SHA-256 fingerprint (`cert`), and supports `--pin-sha256`, `--strict-tls`, `--ca-file`, and `--legacy-tls`.
@@ -76,28 +76,30 @@ Put the speaker into setup mode, join its open `amplify*` Wi-Fi network, and run
 
 ### 2. Discover & Control on Your LAN (Auto-Discovery)
 
+mDNS discovery is automatic by default for `shell` and LAN commands—no flags or IP addresses required (flags like `--discover`, `--softap`, `--host`, and `--json` also work either before or after the subcommand):
+
 ```sh
 # List Amplify speakers advertising _wss._tcp on your network
 ./amplifyctl-cli discover
 
-# Auto-discover and query/control your speaker (no IP required)
-./amplifyctl-cli --discover info
-./amplifyctl-cli --discover version
-./amplifyctl-cli --discover net
-./amplifyctl-cli --discover volume
-./amplifyctl-cli --discover volume 35
+# Auto-discover and query/control your speaker (no IP or flags required)
+./amplifyctl-cli info
+./amplifyctl-cli version
+./amplifyctl-cli net
+./amplifyctl-cli volume
+./amplifyctl-cli volume 35
 
 # Inspect the speaker's TLS certificate and SHA-256 fingerprint
-./amplifyctl-cli --discover cert
+./amplifyctl-cli cert
 
 # Pin that fingerprint on subsequent connections
-./amplifyctl-cli --discover --pin-sha256 "<SHA256-FINGERPRINT>" info
+./amplifyctl-cli --pin-sha256 "<SHA256-FINGERPRINT>" info
 ```
 
 Add `--json` to any command for machine-readable output (handy for piping to `jq`):
 
 ```sh
-./amplifyctl-cli --discover --json info
+./amplifyctl-cli info --json
 ```
 
 ### 3. Targeting a Specific Speaker (Optional)
@@ -112,19 +114,18 @@ If you have multiple speakers on your network—or your network blocks mDNS—pa
 ### 4. Interactive Shell & Exploring Undocumented Methods
 
 ```sh
-./amplifyctl-cli --softap shell
-# or on your LAN:
-./amplifyctl-cli --discover shell
+./amplifyctl-cli shell            # Auto-discovers on LAN (falls back to SoftAP)
+./amplifyctl-cli --softap shell   # Connect directly to SoftAP setup address
 ```
 
 Common one-shot exploration commands:
 
 ```sh
-./amplifyctl-cli methods                  # List all known RPC methods & notifications
-./amplifyctl-cli --discover system        # Query device.system (not in app UI)
-./amplifyctl-cli --discover wifi profiles # List stored Wi-Fi profiles (not in app UI)
-./amplifyctl-cli --discover rpc device.system
-./amplifyctl-cli --discover watch         # Stream live server-pushed notifications
+./amplifyctl-cli methods          # List all known RPC methods & notifications
+./amplifyctl-cli system           # Query device.system (not in app UI)
+./amplifyctl-cli wifi profiles    # List stored Wi-Fi profiles (not in app UI)
+./amplifyctl-cli rpc device.system
+./amplifyctl-cli watch            # Stream live server-pushed notifications
 ```
 
 Key commands inside the interactive shell:
