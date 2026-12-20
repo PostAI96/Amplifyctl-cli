@@ -55,8 +55,28 @@ All methods below are defined in `SocketCommand.java` and `WebSocketController.j
 | 4001 | `avs.login` | request | yes | Submit Alexa LWA authorization (`client_id`, `code`, `redirect_uri`) |
 | 4002 | `avs.state` | request | yes | Alexa auth & connection state |
 | 4003 | `avs.logout` | request | yes | Log out of Alexa |
-| 5001 | `audio.volume` | request | yes | Get volume (no params) or set (`{"speaker": 0-100}`) |
+| 5001 | `audio.volume` | request | yes | Get volume (no params) or set (`{"speaker": 0-100, "alerts": 0-100}`) |
 | 5002 | `audio.onVolumeChanged` | notification | yes | Volume changed (`speaker`) |
+
+### Additional Methods Discovered on Live Speaker Hardware
+
+Probing a live Amplify (`SBDV01`, firmware `3.2.107-p1`, API `1.5.1`) revealed additional local JSON-RPC 2.0 methods not listed in the Android APK:
+
+| ID | Method | Category | Notes |
+| ---: | --- | --- | --- |
+| 2007 | `device.setup` | Device | Returns `{"state": "started"}` in setup mode |
+| 5003 | `audio.source` | Audio | Active input source (e.g. `{"type": "none"}`) |
+| 5004 | `audio.mute` | Audio | Mute state (`{"enabled": false}`) |
+| 7001 | `bluetooth.state` | Bluetooth | Radio/discoverability (`{"enabled": true, "visible": false}`) |
+| 7002 | `bluetooth.information` | Bluetooth | Bluetooth hardware address (`hwaddress`) |
+| 7003 | `bluetooth.devices` | Bluetooth | Paired/known Bluetooth devices |
+| 8001 | `player.state` | Player | Playback state (`{"state": "stopped"}`) |
+| 8002 | `player.metadata` | Player | Current track metadata |
+| 8003 | `player.play` | Player | Start/resume playback |
+| 8004 | `player.pause` | Player | Pause playback |
+| 8005 | `player.next` | Player | Next track |
+| 8006 | `player.previous` | Player | Previous track |
+| 9001 | `group.state` | Group | Group/multiroom state (`single`, backend status) |
 
 ## 4. Using `amplifyctl`
 
@@ -106,6 +126,7 @@ Inside the shell:
 - `methods` — list all known methods and flag which ones are unused in the app UI
 - `system` — query `device.system`
 - `wifi profiles` — list stored Wi-Fi profiles (`network.getWirelessProfiles`)
+- `rpc-wizard [filter]` — interactive menu wizard covering all known speaker JSON-RPC commands (grouped by category with guided field prompts, choices, secret masking, and confirmation prompts)
 - `rpc <method> [json_params]` — send any raw JSON-RPC 2.0 request and inspect the JSON response
 - `events on|off` — toggle live printing of server-pushed notifications
 - `reset --network` / `reset --bluetooth` / `reset --all` — send `device.reset` (prompts for confirmation)

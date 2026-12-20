@@ -17,6 +17,7 @@ from .discovery import DiscoveredSpeaker, discover_speakers
 from .protocol import DEFAULT_BASIC_AUTH, DEFAULT_SOFTAP_URI, SOFTAP_PORT, RpcError, SocketCommand, build_ws_uri
 from .setup import run_guided_setup
 from .transport import AmplifyClient
+from .wizard import run_rpc_wizard
 
 
 def _confirm(prompt: str, assume_yes: bool = False) -> bool:
@@ -159,7 +160,8 @@ class _BackgroundLoop:
 class AmplifyShell(cmd.Cmd):
     """Interactive REPL shell backed by a persistent AmplifyClient."""
 
-    intro = "Altice Amplify interactive shell. Type 'help' for commands, 'quit' to exit."
+    identchars = cmd.Cmd.identchars + "-"
+    intro = "Altice Amplify interactive shell. Type 'help' for commands, 'rpc-wizard' for guided RPC menu, 'quit' to exit."
     prompt = "amplify> "
 
     def __init__(
@@ -217,6 +219,28 @@ class AmplifyShell(cmd.Cmd):
 
     def emptyline(self) -> bool:
         return False
+
+    def onecmd(self, line: str) -> bool:
+        cmd_name, arg, _ = self.parseline(line)
+        if cmd_name == "rpc-wizard":
+            self.do_rpc_wizard(arg or "")
+            return False
+        return super().onecmd(line)
+
+    def completenames(self, text: str, *ignored: Any) -> list[str]:
+        names = super().completenames(text, *ignored)
+        out: list[str] = []
+        for name in names:
+            out.append("rpc-wizard" if name == "rpc_wizard" else name)
+        if "rpc-wizard".startswith(text) and "rpc-wizard" not in out:
+            out.append("rpc-wizard")
+        return out
+
+    def do_help(self, arg: str) -> None:
+        if arg.strip() == "rpc-wizard":
+            super().do_help("rpc_wizard")
+            return
+        super().do_help(arg)
 
     def do_status(self, _arg: str) -> None:
         """Show connection status, URI, and peer certificate fingerprint."""
@@ -367,6 +391,13 @@ class AmplifyShell(cmd.Cmd):
         for cmd_enum in SocketCommand:
             ui = "yes" if cmd_enum.ui_exposed else "no"
             print(f"{cmd_enum.id:>5}  {cmd_enum.kind:<12} {ui:<4} {cmd_enum.method:<36} {cmd_enum.description}")
+
+    def do_rpc_wizard(self, arg: str) -> None:
+        """Interactive menu wizard for all speaker JSON-RPC commands: rpc-wizard [filter]."""
+        try:
+            self._bg.run(run_rpc_wizard(self._client, filter_text=arg.strip() or None))
+        except (RpcError, ValueError, RuntimeError, ConnectionError, asyncio.TimeoutError) as exc:
+            print(f"Error: {_format_exc(exc)}")
 
     def do_rpc(self, arg: str) -> None:
         """Send raw JSON-RPC 2.0 request: rpc <method> [json_params]."""

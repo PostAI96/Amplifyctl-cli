@@ -27,6 +27,7 @@ from amplifyctl.discovery import (
 )
 from amplifyctl.protocol import DEFAULT_BASIC_AUTH, DEFAULT_SOFTAP_URI, RpcError, build_ws_uri
 from amplifyctl.setup import run_guided_setup
+from amplifyctl.wizard import run_rpc_wizard
 from amplifyctl.transport import (
     OPCODE_CONT,
     OPCODE_PING,
@@ -531,6 +532,89 @@ class TestAmplifyClientAndCLI(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             shell.do_clear("")
         self.assertEqual(buf.getvalue(), "\033[2J\033[H")
+
+    def test_shell_rpc_wizard_dispatch_help_and_completion(self) -> None:
+        shell = cli.AmplifyShell.__new__(cli.AmplifyShell)
+        self.assertEqual(shell.parseline("rpc-wizard audio"), ("rpc-wizard", "audio", "rpc-wizard audio"))
+        self.assertIn("rpc-wizard", shell.completenames("rpc-"))
+        help_buf = io.StringIO()
+        shell.stdout = help_buf
+        shell.do_help("rpc-wizard")
+        self.assertIn("Interactive menu wizard", help_buf.getvalue())
+
+    def test_rpc_wizard_flows(self) -> None:
+        async def _run() -> None:
+            async with AmplifyClient(self.uri, ping_interval=0) as client:
+                # 1. Filtered audio.volume menu + get mode on audio.volume
+                out = io.StringIO()
+                inputs = iter(["1", "g"])
+                res = await run_rpc_wizard(
+                    client,
+                    filter_text="audio.volume",
+                    input_fn=lambda _p: next(inputs),
+                    getpass_fn=lambda _p: "",
+                    out=out,
+                )
+                self.assertIn("[Audio]", out.getvalue())
+                self.assertNotIn("[Network]", out.getvalue())
+                self.assertIn("speaker", res)
+
+                # 2. Set mode with int parsing on audio.volume
+                out = io.StringIO()
+                inputs = iter(["audio.volume", "s", "37", ""])
+                res = await run_rpc_wizard(
+                    client,
+                    input_fn=lambda _p: next(inputs),
+                    getpass_fn=lambda _p: "",
+                    out=out,
+                )
+                self.assertEqual(res, {"speaker": 37})
+
+                # 3. Confirmation-gated device.reset (cancelled then confirmed)
+                out = io.StringIO()
+                inputs = iter(["device.reset", "p", "n", "y", "n", "n"])
+                res = await run_rpc_wizard(
+                    client,
+                    input_fn=lambda _p: next(inputs),
+                    getpass_fn=lambda _p: "",
+                    out=out,
+                )
+                self.assertIsNone(res)
+                self.assertIn("Aborted.", out.getvalue())
+
+                out = io.StringIO()
+                inputs = iter(["device.reset", "p", "n", "y", "n", "y"])
+                res = await run_rpc_wizard(
+                    client,
+                    input_fn=lambda _p: next(inputs),
+                    getpass_fn=lambda _p: "",
+                    out=out,
+                )
+                self.assertEqual(res, {"reset": {"all": False, "network": True, "bluetooth": False}})
+
+                # 4. Custom RPC + secret masking check
+                out = io.StringIO()
+                inputs = iter(["c", "device.system", ""])
+                res = await run_rpc_wizard(
+                    client,
+                    input_fn=lambda _p: next(inputs),
+                    getpass_fn=lambda _p: "",
+                    out=out,
+                )
+                self.assertEqual(res["uptime"], 12345)
+
+                # 5. Cancel cleanly
+                out = io.StringIO()
+                res = await run_rpc_wizard(
+                    client,
+                    input_fn=lambda _p: "q",
+                    getpass_fn=lambda _p: "",
+                    out=out,
+                )
+                self.assertIsNone(res)
+                self.assertIn("Cancelled.", out.getvalue())
+
+        asyncio.run(_run())
 
     def test_format_exc_timeout(self) -> None:
         msg = cli._format_exc(

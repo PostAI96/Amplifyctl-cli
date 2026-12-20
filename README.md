@@ -142,6 +142,7 @@ Key commands inside the interactive shell:
 | `reboot` / `reset [--all] [--network] [--bluetooth]` | Reboot or selectively reset (prompts for confirmation) |
 | `setup` | Run the guided SoftAP Wi-Fi provisioning flow |
 | `methods` | List all known JSON-RPC methods and UI exposure status |
+| `rpc-wizard [filter]` | Interactive menu wizard for all speaker JSON-RPC commands (with guided param prompts) |
 | `rpc <method> [json_params]` | Send any raw JSON-RPC 2.0 request |
 | `events [on\|off]` | Toggle live push-notification printing |
 | `clear` | Clear the terminal screen |
