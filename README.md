@@ -1,24 +1,39 @@
 # Amplifyctl-cli
 
-A zero-dependency Python 3 CLI and interactive shell for setting up, configuring, and exploring **Altice Amplify** (`SBDV01`) smart speakers over their local JSON-RPC 2.0 `wss://` interface—and documenting why **both** factory-reset units and previously set-up units (explicitly marked `provisionState: "bricked"`) purchased outright are currently locked out of normal operation and even **offline wired Optical/S/PDIF audio** by unreachable Altice provisioning servers.
+This project documents why outright-purchased **Altice Amplify** smart speakers (engineered with **Devialet** acoustics, built by **Sagemcom**) are being disabled by unreachable **Altice USA / Optimum** servers—and provides a free command-line tool (`amplifyctl`) to inspect, configure, and diagnose them.
 
-## Cloud Provisioning Lockout — Evidence Summary
+**Jump to:** [What Is Happening?](#what-is-happening) · [At a Glance](#at-a-glance-what-works-vs-whats-blocked) · [What We Are Asking For](#what-we-are-asking-altice-usa--optimum-to-do) · [About the Speaker](#about-the-altice-amplify) · [Full Technical Report](docs/provisioning-lockout-report.md) · [Using the CLI](#using-amplifyctl-cli--interactive-shell)
 
-> **Full regulator-ready technical report & sanitized logs:** [docs/provisioning-lockout-report.md](docs/provisioning-lockout-report.md)
+---
 
-Packet captures (`tcpdump`), TLS handshake logs (`openssl s_server`), live JSON-RPC probing across **two separate units**, and companion app analysis conducted on December 20, 2026 (`SBDV01`, firmware `3.2.107-p1`, boot `4.1.1`, API `1.5.1`) show that:
+## What Is Happening?
 
-- **Previously configured units are actively marked `"bricked"`, forced to reset, and locked out of Bluetooth:** A second Amplify that had already completed setup (`device.setup: "stopped"`), carries audio DSP firmware `1.1.4`, remained **connected to Amazon Alexa** (`avs.state: connected / refreshed`), and retained 7 paired Bluetooth devices explicitly reported **`provisionState: "bricked"`** while stuck at `upgrade: "Checking for update"` after a hardware reboot—blocking management in the companion app (`SpeakerManageFragment.java:236`). It then entered an unresponsive soft-brick state (failing to power on with no rail state change on the external power brick) until a **forced reset** rebooted it straight into the same unrecoverable setup/provisioning loop as Unit #1 (`provisionState: "unknown"`, `device.setup: "started"`, Alexa and all 7 paired Bluetooth devices wiped, `audio: "1.1.4"` retained). Even with its Bluetooth radio enabled and discoverable, **nearby Bluetooth devices cannot find or pair with the speaker** while trapped in setup mode—leaving Optical S/PDIF, analog line-in, and Bluetooth playback all blocked.
+The Altice Amplify is healthy, well-built audio hardware—but a mandatory check-in with Altice USA's servers is locking owners out of speakers they bought outright:
 
-- **Offline wired audio is software-gated:** Optical S/PDIF is detected (`audio.source: "spdifin"`, `audio.mute: false`), and incoming audio briefly plays **whenever the speaker unmutes to announce a setup prompt**, then immediately re-mutes. The hardware/DSP path works; firmware holds audio muted because `device.setup` is stuck at `"started"` and `provisionState` is `"unknown"`.
-- **Provisioning host drops all connections:** `pod.bpe.ott.alticeusa.net` (`167.206.12.28:443`, Cablevision/Optimum IP space) dropped **17/17 TCP `SYN` packets** (0 `SYN-ACK`s) across 6 attempts while baseline internet checks (`spectrum.s3.amazonaws.com`, `checkip.amazonaws.com`, `pool.ntp.org`, and Sagemcom's `telemetry.demonstrator.sgc-services.com`) all succeeded.
-- **Secondary Altice host is live but does not clear setup:** `pod.alticeplatform.com` (`162.216.61.42:443`) serves an active **Feb 27, 2026 – Feb 28, 2027** Sectigo cert and completes TLS 1.2 (389 B reply on 123 B request; `RST` on 400 B requests), yet leaves `provisionState: "unknown"` and `device.setup: "started"`.
-- **Strict TLS validation & no local bypass:** Redirecting `pod.bpe.ott.alticeusa.net` via `dnsmasq` to a closed port triggers an infinite retry backoff (`2s → 64s`); redirecting to a local self-signed HTTPS listener triggers **`fatal unknown_ca` (SSL alert 48)**; and the local `/ws-proxy/` API has no method to cancel `"Checking for update"` or exit `device.setup: "started"` (`stopped`/`connected` return `-1001: Invalid state transition`).
-- **Expired companion app certificate:** The official Android app (`com.alticeusa.amplify` v1.3.0.6, `versionCode=31`) bundles a self-signed Sagemcom CA (`assets/icepony.cer`) that expired on **April 22, 2021**.
+- **Even offline playback is silenced:** Physical Optical (TV) and analog cables don't pass sound, and local Bluetooth pairing doesn't work—even though the speaker's amplifier works fine. When TV audio is plugged in, it **briefly plays whenever the speaker speaks a setup prompt**, then immediately cuts back out.
+- **Even previously working speakers are getting bricked:** A second, already set-up speaker (actively connected to Amazon Alexa with 7 paired Bluetooth devices) rebooted, flagged itself as **`"bricked"`**, refused to power on until force-reset, and then got trapped in the same dead setup loop—wiping its pairings and blocking Bluetooth discovery.
+- **The official app was abandoned:** Altice's Android companion app still relies on a security certificate that expired in **April 2021**.
 
-Helper scripts for reproducing the DNS/TLS diagnostics on macOS are included in [`scripts/`](scripts/) ([`configure-dnsmasq.sh`](scripts/configure-dnsmasq.sh) and [`refresh-dnsmasq.sh`](scripts/refresh-dnsmasq.sh)).
+> **Full regulator-ready report & sanitized evidence logs:** [docs/provisioning-lockout-report.md](docs/provisioning-lockout-report.md)
 
-## History of the Altice Amplify
+## At a Glance: What Works vs. What's Blocked
+
+| Feature | Status | What We Observed |
+| --- | --- | --- |
+| **Speaker amplifier, Wi-Fi & internet** | Working | Normal web checks succeed; TV audio briefly plays during voice prompts |
+| **Amazon Alexa *(before reset)*** | Working | Connected directly to Amazon even while Altice's server was dead |
+| **Altice setup / update server** | Unreachable | Drops 100% of connection attempts with no reply |
+| **Wired TV Optical & Analog Line-In** | Blocked by software | Input is detected, but muted while stuck in setup mode |
+| **Local Bluetooth pairing** | Blocked | Radio turns on, yet nearby phones/TVs cannot find it in setup mode |
+| **Previously configured unit** | Bricked → forced reset | Flagged `"bricked"`, wouldn't power on; forced reset wiped pairings & locked it out |
+
+## What We Are Asking Altice USA / Optimum to Do
+
+1. **Release a "sunset" firmware update & open local API (modeled on Bose's May 2026 SoundTouch sunset):** Remove Altice's dead setup check while keeping **Wi-Fi, Amazon Alexa, Spotify Connect, Devialet sound modes, Optical/line-in, and Bluetooth** working—and document/open the local control API so owners can keep using (and extending, e.g., AirPlay or Home Assistant) hardware they own, at zero ongoing server cost to Altice.
+2. **Restore provisioning access** so legitimately owned speakers can finish setup and clear `"unknown"` / `"bricked"` states.
+3. **Refund or compensate owners** of outright-purchased speakers rendered unusable by the outage or abandoned app.
+
+## About the Altice Amplify
 
 In **August 2019**, **Altice USA** (parent company of Optimum and Suddenlink) launched the **Altice Amplify**—a carrier-branded smart speaker designed to pair premium acoustic engineering with hands-free TV control for the *Altice One* cable/broadband box:
 
@@ -26,42 +41,39 @@ In **August 2019**, **Altice USA** (parent company of Optimum and Suddenlink) la
 - **Hardware by Sagemcom** — Manufactured by **Sagemcom Broadband SAS** (model **SBDV01**; internal codenames `icepony` and `alticepod` appear in the companion app assets and package names).
 - **Smart Speaker Features** — Six far-field microphones, built-in **Amazon Alexa**, Bluetooth playback, optical audio input, Spotify Connect, and Amazon Music, plus automatic dialogue/volume leveling for TV viewing.
 
-As Altice phased out the proprietary *Altice One* hardware platform in favor of newer streaming devices, the Amplify was quietly discontinued. Because initial provisioning relied heavily on Altice's companion app and backend services, owners who factory-reset a speaker—or picked one up secondhand outside an Altice/Optimum subscription—frequently hit setup dead ends caused by abandoned apps, account lock-in, and expired TLS certificates.
+As Altice phased out the *Altice One* hardware platform in favor of newer streaming devices, the Amplify was quietly discontinued. Because initial provisioning relied on Altice's companion app and backend servers, owners now hit permanent lockouts—even on hardware bought outright or sealed in the box.
 
-## Research & Reverse-Engineering Notes
+---
 
-This project grew out of a Gemini-assisted reverse-engineering session analyzing the archived Altice Amplify Android companion app (`com.alticeusa.amplify`, v1.3.0.6, `versionCode=31`):
+# For Technical Readers, Researchers & Developers
 
-1. **Expired Local CA Certificate** — The app bundles a self-signed Sagemcom certificate (`assets/icepony.cer`, `O=Sagemcom Broadband SAS, OU=AVS, CN=ISS`) whose validity window ended on **April 22, 2021**. Standard TLS clients refuse to trust the speaker's certificate chain on modern devices without handling the expired/self-signed cert on the local link.
-2. **Local-Only Setup & Control Protocol** — Neither Wi-Fi provisioning nor everyday local status/volume control requires Altice's cloud. Everything runs directly over **JSON-RPC 2.0 on Secure WebSocket (`wss://`)** at path `/ws-proxy/`:
-   - **SoftAP setup mode:** The speaker broadcasts an open Wi-Fi network starting with `amplify` and listens on `wss://192.168.99.45:12345/ws-proxy/`.
-   - **LAN mode:** Once joined to Wi-Fi, the speaker advertises `_wss._tcp.` via mDNS/DNS-SD with a service name containing `amplify`.
-   - **Upgrade authentication:** The companion app sends `Authorization: Basic YWRtaW46YWRtaW4=` (`admin:admin`) during the WebSocket handshake.
-3. **Protocol Methods Not Exposed in the Official App UI** — Comparing the app's `SocketCommand` enum and WebSocket controller against UI callers revealed several commands and notifications that the official app never surfaced:
-   - `device.system` (`2006`) — system diagnostics/state
-   - `device.upgrade` (`2004`) — trigger firmware upgrade check/install
-   - `device.reset` (`1234`) — selective reset (`all`, `network`, `bluetooth`)
-   - `network.getWirelessProfiles` (`1002`), `network.enableWirelessProfile` (`1005`), `network.forgetWirelessProfile` (`1006`) — stored Wi-Fi profile management
-   - `device.onSetupStateChanged` (`3002`), `network.onWirelessScanResultChanged` (`3004`) — additional push notifications
+## Technical Evidence Summary
 
-> No proprietary APK files, certificates, or decompiled Java sources are redistributed in this repository.
+Testing on December 20, 2026 across **two separate `SBDV01` units** (firmware `3.2.107-p1`, boot `4.1.1`, API `1.5.1`) using `tcpdump`, `openssl s_server`, live JSON-RPC probing, and static analysis of `com.alticeusa.amplify` v1.3.0.6 (`versionCode=31`) established:
 
-## Features
+- **Unit #2 (`"bricked"` → soft-brick → forced reset → Bluetooth lockout):** A previously set-up unit (`device.setup: "stopped"`, audio firmware `1.1.4`, Alexa `connected / refreshed`, 7 paired Bluetooth devices) reported **`provisionState: "bricked"`** while stuck at `upgrade: "Checking for update"` after a hardware reboot—blocking management in the companion app (`SpeakerManageFragment.java:236`). It then entered an unresponsive soft-brick state (failing to power on with no rail state change on the external power brick) until a forced reset rebooted it into `provisionState: "unknown"` and `device.setup: "started"`, wiping Alexa and all 7 Bluetooth pairings (`bluetooth.devices: []`, `audio: "1.1.4"` retained). Nearby Bluetooth devices cannot discover or pair with it while trapped in setup mode (`bluetooth.state.visible: false` despite the radio being enabled and set discoverable).
+- **Unit #1 (software mute on offline wired inputs):** Optical S/PDIF is detected (`audio.source: "spdifin"`, `audio.mute: false`), and incoming audio plays briefly only during setup voice announcements before re-muting because `device.setup` is stuck at `"started"` (`provisionState: "unknown"`).
+- **Provisioning host drops all traffic:** `pod.bpe.ott.alticeusa.net` (`167.206.12.28:443`, Cablevision/Optimum IP space) dropped **17/17 TCP `SYN` packets** (0 `SYN-ACK`s) across 6 attempts while baseline internet checks (`spectrum.s3.amazonaws.com`, `checkip.amazonaws.com`, `pool.ntp.org`, and Sagemcom's `telemetry.demonstrator.sgc-services.com`) all succeeded.
+- **Secondary Altice host does not clear setup:** `pod.alticeplatform.com` (`162.216.61.42:443`) serves an active **Feb 27, 2026 – Feb 28, 2027** Sectigo cert and completes TLS 1.2 (389 B reply on 123 B request; `RST` on 400 B requests), yet leaves `provisionState: "unknown"` and `device.setup: "started"`.
+- **Strict TLS validation & no local bypass:** Redirecting `pod.bpe.ott.alticeusa.net` via `dnsmasq` to a closed port triggers an infinite retry backoff (`2s → 64s`); redirecting to a local self-signed HTTPS listener triggers **`fatal unknown_ca` (SSL alert 48)**; and the local `/ws-proxy/` API has no method to cancel `"Checking for update"` or exit `device.setup: "started"` (`stopped`/`connected` return `-1001: Invalid state transition`).
+- **Expired companion app certificate:** The official Android app bundles a self-signed Sagemcom CA (`assets/icepony.cer`) that expired on **April 22, 2021**.
 
-- **Zero Python dependencies** — Runs on Python 3.10+ standard library only (`asyncio`, `ssl`, `cmd`, `json`, etc.), so it works completely offline while connected to the speaker's SoftAP Wi-Fi.
-- **No hardcoded LAN IPs** — Uses mDNS (`_wss._tcp`) auto-discovery automatically by default for `shell` and LAN commands (falling back to SoftAP if none is found), and accepts `--discover`, `--softap`, `--host`, etc. either before or after the subcommand.
-- **Guided SoftAP provisioning** — Walks through scanning Wi-Fi networks, joining your home SSID, watching live connection status notifications, and rediscovering the speaker on your LAN.
-- **Interactive REPL shell & raw RPC** — Persistent session with live push-notification streaming and raw JSON-RPC 2.0 calls for exploring undocumented speaker features.
-- **Explicit TLS controls** — Tolerates the speaker's expired local certificate by default, displays its SHA-256 fingerprint (`cert`), and supports `--pin-sha256`, `--strict-tls`, `--ca-file`, and `--legacy-tls`.
+**Evidence & reproduction files:**
+- [docs/provisioning-lockout-report.md](docs/provisioning-lockout-report.md) — Full technical report, side-by-side Unit #1/#2 comparison, sanitized RPC dumps, `tcpdump` excerpts, and TLS handshake logs.
+- [docs/protocol-and-cli.md](docs/protocol-and-cli.md) — Complete JSON-RPC 2.0 protocol reference and method catalog.
+- [`scripts/`](scripts/) — macOS DNS/TLS reproduction helpers ([`configure-dnsmasq.sh`](scripts/configure-dnsmasq.sh) and [`refresh-dnsmasq.sh`](scripts/refresh-dnsmasq.sh)).
 
-## Requirements
+## Using `amplifyctl` (CLI & Interactive Shell)
 
-- **Python 3.10+** (standard library only)
-- Optional system tools:
-  - `dns-sd` (built into macOS) or `avahi-browse` (Linux) for mDNS `_wss._tcp` discovery
-  - `openssl` for displaying detailed X.509 certificate fields with `cert`
+### Highlights & Requirements
 
-## Installation / Running
+- **Zero Python dependencies** — Runs on Python **3.10+** standard library only, so it works completely offline while connected to the speaker's SoftAP Wi-Fi.
+- **No hardcoded LAN IPs** — Auto-discovers speakers via mDNS (`_wss._tcp`) by default for `shell` and LAN commands (falling back to SoftAP if none is found). Connection flags like `--discover`, `--softap`, `--host`, and `--json` work before or after the subcommand.
+- **Guided SoftAP setup & interactive REPL** — Includes Wi-Fi provisioning, live push-notification streaming, `rpc-wizard`, and raw JSON-RPC 2.0 calls.
+- **Explicit TLS controls** — Tolerates the expired local chain by default, displays the SHA-256 fingerprint (`cert`), and supports `--pin-sha256`, `--strict-tls`, `--ca-file`, and `--legacy-tls`.
+- **Optional system tools:** `dns-sd` (macOS) or `avahi-browse` (Linux) for mDNS discovery; `openssl` for detailed X.509 certificate output.
+
+### Installation / Running
 
 Run directly from a clone with no install step:
 
@@ -71,16 +83,16 @@ Run directly from a clone with no install step:
 python3 -m amplifyctl --help
 ```
 
-Or install it into your environment as the `amplifyctl` command:
+Or install into your environment as `amplifyctl`:
 
 ```sh
 pip install -e .
 amplifyctl --help
 ```
 
-## Quick Start
+### Quick Start
 
-### 1. SoftAP Wi-Fi Setup (First-Time or After Reset)
+**1. SoftAP Wi-Fi Setup (first-time or after reset)**
 
 Put the speaker into setup mode, join its open `amplify*` Wi-Fi network, and run:
 
@@ -88,63 +100,45 @@ Put the speaker into setup mode, join its open `amplify*` Wi-Fi network, and run
 ./amplifyctl-cli --softap setup
 ```
 
-`setup` connects to the SoftAP endpoint (`wss://192.168.99.45:12345/ws-proxy/`), records the speaker's hardware address, scans visible Wi-Fi networks, prompts for your network and passphrase, submits `network.setWirelessProfile`, watches `network.onWirelessStatusChanged`, and then optionally rediscovers the speaker on your home Wi-Fi via mDNS.
+`setup` connects to `wss://192.168.99.45:12345/ws-proxy/`, scans visible Wi-Fi networks, prompts for your SSID and passphrase, submits `network.setWirelessProfile`, watches `network.onWirelessStatusChanged`, and offers to rediscover the speaker on your LAN via mDNS.
 
-### 2. Discover & Control on Your LAN (Auto-Discovery)
-
-mDNS discovery is automatic by default for `shell` and LAN commands—no flags or IP addresses required (flags like `--discover`, `--softap`, `--host`, and `--json` also work either before or after the subcommand):
+**2. Discover & Control on Your LAN**
 
 ```sh
-# List Amplify speakers advertising _wss._tcp on your network
-./amplifyctl-cli discover
+./amplifyctl-cli discover              # List Amplify speakers advertising _wss._tcp
+./amplifyctl-cli info                  # Query device.information (auto-discovers)
+./amplifyctl-cli version               # Query firmware, boot, API, and audio versions
+./amplifyctl-cli net                   # Query network status
+./amplifyctl-cli volume                # Read volume
+./amplifyctl-cli volume 35             # Set volume
+./amplifyctl-cli cert                  # Inspect TLS cert & SHA-256 fingerprint
+./amplifyctl-cli info --json           # Machine-readable output (for jq, etc.)
 
-# Auto-discover and query/control your speaker (no IP or flags required)
-./amplifyctl-cli info
-./amplifyctl-cli version
-./amplifyctl-cli net
-./amplifyctl-cli volume
-./amplifyctl-cli volume 35
-
-# Inspect the speaker's TLS certificate and SHA-256 fingerprint
-./amplifyctl-cli cert
-
-# Pin that fingerprint on subsequent connections
+# Pin the certificate fingerprint on subsequent connections
 ./amplifyctl-cli --pin-sha256 "<SHA256-FINGERPRINT>" info
 ```
 
-Add `--json` to any command for machine-readable output (handy for piping to `jq`):
-
-```sh
-./amplifyctl-cli info --json
-```
-
-### 3. Targeting a Specific Speaker (Optional)
-
-If you have multiple speakers on your network—or your network blocks mDNS—pass `--host` or `--uri` explicitly:
+**3. Target a Specific Speaker (optional)**
 
 ```sh
 ./amplifyctl-cli --host <speaker-ip> info
 ./amplifyctl-cli --uri wss://<speaker-ip>:<port>/ws-proxy/ version
 ```
 
-### 4. Interactive Shell & Exploring Undocumented Methods
+**4. Interactive Shell & Raw RPC Exploration**
 
 ```sh
-./amplifyctl-cli shell            # Auto-discovers on LAN (falls back to SoftAP)
-./amplifyctl-cli --softap shell   # Connect directly to SoftAP setup address
+./amplifyctl-cli shell                 # Auto-discovers on LAN (falls back to SoftAP)
+./amplifyctl-cli --softap shell        # Connect directly to SoftAP setup address
+./amplifyctl-cli methods               # List all known RPC methods & notifications
+./amplifyctl-cli system                # Query device.system (not in app UI)
+./amplifyctl-cli wifi profiles         # List stored Wi-Fi profiles (not in app UI)
+./amplifyctl-cli rpc device.system     # Send any raw JSON-RPC 2.0 request
+./amplifyctl-cli watch                 # Stream live server-pushed notifications
 ```
 
-Common one-shot exploration commands:
-
-```sh
-./amplifyctl-cli methods          # List all known RPC methods & notifications
-./amplifyctl-cli system           # Query device.system (not in app UI)
-./amplifyctl-cli wifi profiles    # List stored Wi-Fi profiles (not in app UI)
-./amplifyctl-cli rpc device.system
-./amplifyctl-cli watch            # Stream live server-pushed notifications
-```
-
-Key commands inside the interactive shell:
+<details>
+<summary><strong>Interactive Shell Command Reference</strong></summary>
 
 | Command | Description |
 | --- | --- |
@@ -163,7 +157,31 @@ Key commands inside the interactive shell:
 | `events [on\|off]` | Toggle live push-notification printing |
 | `clear` | Clear the terminal screen |
 
-## TLS & Certificate Pinning
+</details>
+
+<details>
+<summary><strong>Reverse-Engineering Notes & Undocumented RPC Methods</strong></summary>
+
+This project grew out of a Gemini-assisted reverse-engineering session analyzing the archived Altice Amplify Android companion app (`com.alticeusa.amplify`, v1.3.0.6, `versionCode=31`):
+
+1. **Expired Local CA Certificate** — The app bundles a self-signed Sagemcom certificate (`assets/icepony.cer`, `O=Sagemcom Broadband SAS, OU=AVS, CN=ISS`) whose validity window ended on **April 22, 2021**. Standard TLS clients refuse to trust the speaker's certificate chain on modern devices without handling the expired/self-signed cert on the local link.
+2. **Local-Only Setup & Control Protocol** — Neither Wi-Fi provisioning nor everyday local status/volume control requires Altice's cloud. Everything runs directly over **JSON-RPC 2.0 on Secure WebSocket (`wss://`)** at path `/ws-proxy/`:
+   - **SoftAP setup mode:** The speaker broadcasts an open Wi-Fi network starting with `amplify` and listens on `wss://192.168.99.45:12345/ws-proxy/`.
+   - **LAN mode:** Once joined to Wi-Fi, the speaker advertises `_wss._tcp.` via mDNS/DNS-SD with a service name containing `amplify`.
+   - **Upgrade authentication:** The companion app sends `Authorization: Basic YWRtaW46YWRtaW4=` (`admin:admin`) during the WebSocket handshake.
+3. **Protocol Methods Not Exposed in the Official App UI** — Comparing the app's `SocketCommand` enum and WebSocket controller against UI callers revealed several commands and notifications that the official app never surfaced:
+   - `device.system` (`2006`) — system diagnostics/state
+   - `device.upgrade` (`2004`) — trigger firmware upgrade check/install
+   - `device.reset` (`1234`) — selective reset (`all`, `network`, `bluetooth`)
+   - `network.getWirelessProfiles` (`1002`), `network.enableWirelessProfile` (`1005`), `network.forgetWirelessProfile` (`1006`) — stored Wi-Fi profile management
+   - `device.onSetupStateChanged` (`3002`), `network.onWirelessScanResultChanged` (`3004`) — additional push notifications
+
+> No proprietary APK files, certificates, or decompiled Java sources are redistributed in this repository.
+
+</details>
+
+<details>
+<summary><strong>TLS Certificate Pinning & Troubleshooting</strong></summary>
 
 Because the speaker's local TLS certificate chain is rooted in the expired 2018–2021 Sagemcom CA, `amplifyctl` disables hostname/expiry checks by default for local connections. To verify you are talking to the same speaker across sessions:
 
@@ -172,12 +190,12 @@ Because the speaker's local TLS certificate chain is rooted in the expired 2018�
 
 You can also enforce standard verification with `--strict-tls` (optionally with `--ca-file <path>`), or enable older cipher compatibility with `--legacy-tls` (`DEFAULT:@SECLEVEL=1`).
 
-## Troubleshooting
-
 - **Cannot connect during SoftAP setup:** Confirm your computer is joined to the open `amplify*` Wi-Fi network (and disable VPNs temporarily so traffic reaches `192.168.99.45`).
 - **`discover` finds no speakers:** Verify `dns-sd` (macOS) or `avahi-browse` (Linux) is available and your computer is on the same LAN/VLAN as the speaker. Use `--all` with `discover` to see all `_wss._tcp` services, or fall back to `--host <speaker-ip>`.
 - **TLS handshake error on newer OpenSSL:** Retry with `--legacy-tls` to allow `@SECLEVEL=1` ciphers.
 - **Need to clear Wi-Fi/Bluetooth settings without a full wipe:** Use `reset --network` or `reset --bluetooth` (each prompts for confirmation unless `--yes` is passed).
+
+</details>
 
 ## Testing
 
