@@ -12,7 +12,7 @@ Altice Amplify smart speakers (Sagemcom `SBDV01`, engineered with Devialet acous
 
 - **Unit #1 (self-locked, then reset for recovery):** While working normally, Unit #1 announced aloud *"There seems to be a problem with your account. Please contact your local customer service center."* and repeated it on button presses. Only afterward was it factory-reset in an attempt to recover it; since then it cannot pass audio—**not even from offline, physically wired Optical (S/PDIF) or line-in inputs**—because setup cannot finish (`provisionState: "unknown"`, `device.setup: {"state": "started"}`).
 - **Unit #2 (working >1 yr, self-locked on reboot):** Even a speaker that worked normally for over a year, had already completed setup (`device.setup: {"state": "stopped"}`), carried loaded audio DSP firmware (`audio: "1.1.4"`), remained **actively connected to Amazon Alexa** (`avs.state: connected / refreshed`), and retained **7 previously paired Bluetooth devices** explicitly reported **`provisionState: "bricked"`** shortly after an ordinary hardware reboot while stuck at `upgrade: "Checking for update"`, then entered an unresponsive soft-brick state where it would not power on (no rail state/load change on the external power supply brick) until a **forced reset** rebooted it straight into the same unrecoverable setup/provisioning loop as Unit #1. A live post-reset capture confirmed all saved configuration was wiped (`provisionState`: `"bricked"` → `"unknown"`, `device.setup`: `"stopped"` → `"started"`, Alexa `disconnected / uninitialized`, `bluetooth.devices: []`, while `audio: "1.1.4"` remained and `upgrade` stayed stuck at `"Checking for update"`). Even with its Bluetooth radio enabled (`bluetooth.state.enabled: true`) and placed in discoverable mode, **nearby Bluetooth devices cannot find or pair with the speaker** while trapped in setup mode—leaving Optical S/PDIF, analog line-in, and Bluetooth playback all unusable.
-- **Unit #3 (control baseline — original V1 firmware `1.12.6.6-s0`):** A third outright-purchased `SBDV01` unit still running original V1 firmware (`1.12.6.6-s0`, boot `2.1.2`, API `1.1.0`, audio `0.3.7`, serving the original 2018–2021 cert matching `assets/icepony.cer`) has **no `provisionState` field at all** in `device.information`. It actively plays wired analog audio (`audio.source: "linein"`, volume `80`) **completely offline** (`internet: false`, `wireless.status: "error"`) with `1,197,208` seconds (~13.9 days) of continuous uptime—even while `device.setup` is `"started"` and `upgrade` is `"Checking for update"`. This proves the `"provisionState"` lockout and offline audio mute gate were **added later via firmware update (`3.2.107-p1`)** and are not inherent to the hardware.
+- **Unit #3 (control baseline — original V1 firmware `1.12.6.6-s0`):** A third outright-purchased `SBDV01` unit still running original V1 firmware (`1.12.6.6-s0`, boot `2.1.2`, API `1.1.0`, audio `0.3.7`, serving the original 2018–2021 cert matching `assets/icepony.cer`) has **no `provisionState` field at all** in `device.information`. Offline (`internet: false`, `wireless.status: "error"`), it actively played wired analog audio (`audio.source: "linein"`, volume `80`) with `1,197,208` seconds (~13.9 days) of continuous uptime even while `device.setup` was `"started"` and `upgrade` was `"Checking for update"`. Subsequently, **after a hardware reboot (`uptime: 1011s`) and joining a non-Optimum cellular hotspot (`internet: true`)**, Unit #3 **spoke setup complete aloud and cleanly transitioned `device.setup` from `"started"` to `"stopped"`**—even though `upgrade` remained `"Checking for update"`—preserving Amazon Alexa (`avs.state: connected / refreshed`), Bluetooth pairings, and `linein` audio with zero bricking. This proves both that the `"provisionState"` lockout and offline mute gate were **added later via firmware update (`3.2.107-p1`)** and that Sagemcom's own V1 firmware already completes setup cleanly without a working Altice provisioning/update server.
 
 > **Note on Inference vs. Observation:** The most likely explanation is that the speakers check in with Altice's server, receive no answer, and lock themselves. Because the exact moment either speaker transitioned was not captured, this is presented as an inference rather than direct proof.
 
@@ -38,13 +38,13 @@ Packet captures, live local JSON-RPC probing, TLS handshake logs, and static ana
 | Wi-Fi MAC / Bluetooth MAC | `80:20:DA:XX:XX:XX` *(Sagemcom Broadband SAS OUI)* | `E4:C0:E2:XX:XX:XX` / BT `E4:C0:E2:XX:XX:YY` *(Sagemcom Broadband SAS OUI)* | `80:20:DA:XX:XX:XX` / BT `80:20:DA:XX:XX:YY` *(Sagemcom Broadband SAS OUI)* |
 | Firmware / Boot / API | `3.2.107-p1` / `4.1.1` / `1.5.1` | `3.2.107-p1` / `4.1.1` / `1.5.1` | `1.12.6.6-s0` / `2.1.2` / `1.1.0` |
 | Audio Firmware | `N/A` *(reported during `"Checking for update"`)* | `1.1.4` | `0.3.7` |
-| `device.setup.state` | `"started"` | `"stopped"` *(pre-reset)* → `"started"` *(post-reset)* | `"started"` *(still plays `linein` offline)* |
+| `device.setup.state` | `"started"` | `"stopped"` *(pre-reset)* → `"started"` *(post-reset)* | `"started"` *(offline)* → **`"stopped"`** *(online post-reboot)* |
 | `provisionState` | `"unknown"` | `"bricked"` *(pre-reset)* → `"unknown"` *(post-reset)* | *(field does not exist)* |
 | `avs.state` (Alexa) | `disconnected` / `uninitialized` | `connected` / `refreshed` → `disconnected` / `uninitialized` | `connected` / `refreshed` |
 | Paired Bluetooth Devices | `0` | `7` *(redacted)* → `0` | `2` *(redacted)* |
 | Local TLS Certificate | Shared Sagemcom self-signed (`2021–2050`, serial `FDE566D95E12B816`, SHA-256 `8B:38:0B:BD:21:B6:CB:C0:51:AF:DB:EB:5C:A0:2F:AA:D4:21:0D:52:FB:F3:3F:02:44:E0:30:09:7F:E4:3C:5B`) | Identical shared certificate (`2021–2050`) | Original Sagemcom self-signed (`2018–2021`, serial `FDE566D95E12B816`, SHA-256 `47:F6:4D:8C:AF:1A:47:E5:DA:4A:FE:E7:5E:E2:C9:88:C3:72:6B:16:FC:FC:6C:D7:29:4A:60:4F:5F:81:4C:C9`, matching `assets/icepony.cer`) |
 | Android Companion App | `com.alticeusa.amplify` v1.3.0.6 (`versionCode=31`) | `com.alticeusa.amplify` v1.3.0.6 (`versionCode=31`) | N/A *(queried read-only over SoftAP)* |
-| Test Environment | Non-Optimum ISP; macOS Internet Sharing (`bridge100`, `192.168.234.0/24`) with `tcpdump` and Homebrew `dnsmasq` 2.93 | Non-Optimum ISP; home LAN (`_wss._tcp` mDNS discovery via `amplifyctl`) | Offline SoftAP (`192.168.99.45:12345`, `internet: false`, ~13.9 days uptime) |
+| Test Environment | Non-Optimum ISP; macOS Internet Sharing (`bridge100`, `192.168.234.0/24`) with `tcpdump` and Homebrew `dnsmasq` 2.93 | Non-Optimum ISP; home LAN (`_wss._tcp` mDNS discovery via `amplifyctl`) | Offline SoftAP (`192.168.99.45:12345`, `internet: false`, ~13.9 days uptime) and post-reboot non-Optimum cellular hotspot (`internet: true`, `uptime: 1011s`, Alexa `connected / refreshed`) |
 
 ---
 
@@ -492,29 +492,31 @@ Captured live over mDNS (`_wss._tcp`) after the forced reset and Wi-Fi reconnect
 
 ---
 
-## 6. Finding 4: Control Baseline — Original V1 Firmware (`1.12.6.6-s0`) Plays Offline With No `provisionState` Lockout
+## 6. Finding 4: Control Baseline — Original V1 Firmware (`1.12.6.6-s0`) Plays Offline and Completes Setup Online
 
-A third outright-purchased Altice Amplify (`SBDV01`, Unit #3) still running its original V1 firmware (`1.12.6.6-s0`) was queried strictly read-only over its local SoftAP interface (`wss://192.168.99.45:12345/ws-proxy/`)—with **no reboot, no reset, and no write commands**—as a healthy control baseline.
+A third outright-purchased Altice Amplify (`SBDV01`, Unit #3) still running its original V1 firmware (`1.12.6.6-s0`) was queried strictly read-only—with **no reset and no write commands**—first while sitting offline on SoftAP (`wss://192.168.99.45:12345/ws-proxy/`), and then again after a hardware reboot (`uptime: 1011s`) on a non-Optimum cellular hotspot (`internet: true`), where it announced setup completion aloud.
 
 ### V1 (`1.12.6.6-s0`) vs. V3 (`3.2.107-p1`) Comparison
 
-| Field | Unit #3 (Original V1 FW `1.12.6.6-s0`) | Units #1 & #2 (V3 FW `3.2.107-p1`) |
-| --- | --- | --- |
-| **Firmware / Boot / API / Audio** | `1.12.6.6-s0` / `2.1.2` / `1.1.0` / `0.3.7` | `3.2.107-p1` / `4.1.1` / `1.5.1` / `N/A` or `1.1.4` |
-| **`device.information.provisionState`** | ***(field does not exist)*** | `"unknown"` or `"bricked"` |
-| **`productID` / `usageID`** | ***(fields do not exist)*** | `"3K"` / `"02"` |
-| **`device.setup.state`** | `"started"` | `"started"` *(post-reset)* |
-| **`device.updateInformation.upgrade`** | `"Checking for update"` | `"Checking for update"` |
-| **`network.information.internet`** | **`false`** (`wireless.status: "error"`) | `true` (`wireless.status: "connected"`) |
-| **Local playback (`audio.source`)** | **`"linein"` — actively playing offline** (vol `80`) | Muted / blocked (Optical, analog, BT discoverability) |
-| **Local TLS certificate** | `Jul 27 2018 – Apr 22 2021` (`47:F6:4D:...`, matches `assets/icepony.cer`) | `Jan 26 2021 – Jan 19 2050` (`8B:38:0B:...`) |
-| **Continuous uptime** | `1,197,208s` (~13.9 days, `lastRebootReason: "hardware"`) | `114s` – `824s` |
-| **Newer RPCs (`audio.mute`, `capabilities`, `group.state`)** | `-32601` (`Procedure not found.`) | Supported |
+| Field | Unit #3 (V1 Offline SoftAP) | Unit #3 (V1 Online Post-Reboot) | Units #1 & #2 (V3 `3.2.107-p1`, Online) |
+| --- | --- | --- | --- |
+| **Firmware / Boot / API / Audio** | `1.12.6.6-s0` / `2.1.2` / `1.1.0` / `0.3.7` | `1.12.6.6-s0` / `2.1.2` / `1.1.0` / `0.3.7` | `3.2.107-p1` / `4.1.1` / `1.5.1` / `N/A` or `1.1.4` |
+| **`device.information.provisionState`** | ***(field does not exist)*** | ***(field does not exist)*** | `"bricked"` → `"unknown"` |
+| **`productID` / `usageID`** | ***(fields do not exist)*** | ***(fields do not exist)*** | `"3K"` / `"02"` |
+| **`device.setup.state`** | `"started"` | **`"stopped"` (setup completed!)** | Stuck at **`"started"`** permanently |
+| **`device.updateInformation.upgrade`** | `"Checking for update"` | `"Checking for update"` | `"Checking for update"` |
+| **`network.information.internet`** | `false` (`wireless.status: "error"`) | **`true`** (`wireless.status: "connected"`) | `true` (`wireless.status: "connected"`) |
+| **`avs.state` (Amazon Alexa)** | `connected / refreshed` | **`connected / refreshed`** | Wiped / blocked after reset |
+| **Local playback (`audio.source`)** | `"linein"` (vol `80`, working offline) | **`"linein"` (vol `60`, working!)** | Muted / BT discovery blocked |
+| **Local TLS certificate** | `2018–2021` (`47:F6:4D:...`, matches `assets/icepony.cer`) | `2018–2021` (`47:F6:4D:...`) | `2021–2050` (`8B:38:0B:...`) |
+| **Continuous uptime / reboot** | `1,197,208s` (~13.9 days, `hardware`) | **`1,011s` (`hardware`) — survived reboot!** | `114s` – `824s` (flagged `"bricked"` on reboot) |
+| **Newer RPCs (`audio.mute`, `capabilities`, `group.state`)** | `-32601` (`Procedure not found.`) | `-32601` (`Procedure not found.`) | Supported |
 
 ### Why This Matters
-Unit #3 serves the exact 2018–2021 Sagemcom certificate bundled in the companion app (`assets/icepony.cer`) and has **no `provisionState` field at all** in `device.information`. Even while disconnected from the internet (`internet: false`), reporting `device.setup: "started"`, and reporting `upgrade: "Checking for update"`, it continues to play local wired analog audio (`audio.source: "linein"`) uninterrupted for nearly two weeks of uptime. This proves that Altice/Sagemcom **retroactively introduced** the `"provisionState"` bricking state and offline audio mute gate in later firmware (`3.2.107-p1`)—there is no hardware limitation preventing completely offline playback.
+1. **The lockout was retroactively added in V3 firmware (`3.2.107-p1`):** Unit #3 serves the exact 2018–2021 Sagemcom certificate bundled in the companion app (`assets/icepony.cer`) and has **no `provisionState` field at all**. It plays local wired analog audio (`linein`) offline (`internet: false`) for nearly two weeks of uptime—and survives a hardware reboot on a non-Optimum cellular hotspot with zero bricking, keeping Alexa (`connected / refreshed`) and both Bluetooth pairings intact.
+2. **A non-blocking sunset firmware is straightforward to build:** On the non-Optimum cellular hotspot (`internet: true`), Unit #3 **spoke setup complete aloud and cleanly exited `device.setup` from `"started"` to `"stopped"`** even while `upgrade` stayed stuck on `"Checking for update"`. Sagemcom's own V1 firmware already completed setup without a working Altice provisioning/update server.
 
-### Sanitized Read-Only JSON-RPC Dump — Unit #3 (Original V1 Firmware)
+### Sanitized Read-Only JSON-RPC Dump — Unit #3 (Offline SoftAP)
 
 ```json
 {
@@ -586,6 +588,106 @@ Unit #3 serves the exact 2018–2021 Sagemcom certificate bundled in the compani
   "audio.source": { "type": "linein" },
   "audio.mute": "ERR -32601: Procedure not found.",
   "audio.volume": { "speaker": 80, "alerts": 50 },
+  "audio.capabilities": "ERR -32601: Procedure not found.",
+  "bluetooth.state": { "enabled": true, "visible": false },
+  "bluetooth.information": { "hwaddress": "80:20:DA:XX:XX:YY" },
+  "bluetooth.devices": [
+    { "name": "<PAIRED-PHONE-1>", "hwaddress": "XX:XX:XX:XX:XX:01", "type": "phone", "connected": false },
+    { "name": "<PAIRED-PHONE-2>", "hwaddress": "XX:XX:XX:XX:XX:02", "type": "phone", "connected": false }
+  ],
+  "player.state": { "state": "stopped" },
+  "player.metadata": null,
+  "player.position": { "position": 0 },
+  "group.state": "ERR -32601: Procedure not found.",
+  "avs.state": {
+    "type": "LWA",
+    "connection": "connected",
+    "auth": "refreshed"
+  },
+  "avs.settings": "ERR -32602: Invalid params"
+}
+```
+
+### Sanitized Read-Only JSON-RPC Dump — Unit #3 (Online Post-Reboot)
+
+Captured live over mDNS (`_wss._tcp`) after a hardware reboot (`uptime: 1011s`) on a non-Optimum cellular hotspot (`internet: true`), immediately after the speaker announced setup completion aloud:
+
+```json
+{
+  "peer_cert_info": {
+    "present": true,
+    "sha256": "47:F6:4D:8C:AF:1A:47:E5:DA:4A:FE:E7:5E:E2:C9:88:C3:72:6B:16:FC:FC:6C:D7:29:4A:60:4F:5F:81:4C:C9",
+    "size_bytes": 1061,
+    "subject": "C=FR, ST=Hauts-de-Seine, L=Rueil-Malmaison, O=Sagemcom Broadband SAS, OU=AVS, CN=ISS, emailAddress=support.iss@sagemcom.com",
+    "issuer": "C=FR, ST=Hauts-de-Seine, L=Rueil-Malmaison, O=Sagemcom Broadband SAS, OU=AVS, CN=ISS, emailAddress=support.iss@sagemcom.com",
+    "notBefore": "Jul 27 11:41:36 2018 GMT",
+    "notAfter": "Apr 22 11:41:36 2021 GMT",
+    "serial": "FDE566D95E12B816"
+  },
+  "device.information": {
+    "id": "SBDV01",
+    "name": "amplify",
+    "friendlyName": "amplify",
+    "serialNumber": "OQ1921001XXXXXX"
+  },
+  "device.version": {
+    "api": "1.1.0",
+    "firmware": "1.12.6.6-s0",
+    "audio": "0.3.7",
+    "boot": "2.1.2"
+  },
+  "device.setup": { "state": "stopped" },
+  "device.updateInformation": {
+    "firmware": "N/A",
+    "upgrade": "Checking for update",
+    "api": "N/A",
+    "audio": "N/A"
+  },
+  "device.system": {
+    "disk": { "size": 48000, "free": 0 },
+    "cpu": {
+      "coreCount": 4,
+      "idle": 73.762827,
+      "system": 1.783474,
+      "user": 24.436492,
+      "iowait": 0.017206,
+      "loadAverage": "1.100000 , 1.090000 , 0.750000"
+    },
+    "memory": {
+      "total": 1011100,
+      "free": 701456,
+      "available": 811444,
+      "cached": 68724,
+      "buffers": 32360
+    },
+    "temperature": { "soc": 57.0, "mainBoard": 46.0 },
+    "power": { "uptime": 1011, "lastRebootReason": "hardware" }
+  },
+  "network.information": {
+    "wireless": {
+      "ssid": "<PERSONAL-HOTSPOT-SSID>",
+      "bssid": "<HOTSPOT-BSSID>",
+      "secured": true,
+      "status": "connected"
+    },
+    "interface": {
+      "address": "<HOTSPOT-IP>",
+      "netmask": "255.255.255.240",
+      "gateway": "<HOTSPOT-GATEWAY>",
+      "hwaddress": "80:20:DA:XX:XX:XX",
+      "dns": ["8.8.8.8", "8.8.4.4", "<HOTSPOT-GATEWAY>"]
+    },
+    "internet": true
+  },
+  "network.getWirelessProfiles": [
+    { "ssid": "<HOME-WIFI-SSID>", "secured": true, "connected": false },
+    { "ssid": "<WORKPLACE-WIFI-SSID>", "secured": true, "connected": false },
+    { "ssid": "<PERSONAL-HOTSPOT-SSID>", "secured": true, "connected": true },
+    { "ssid": "<PERSONAL-HOTSPOT-SSID-2>", "secured": true, "connected": false }
+  ],
+  "audio.source": { "type": "linein" },
+  "audio.mute": "ERR -32601: Procedure not found.",
+  "audio.volume": { "speaker": 60, "alerts": 50 },
   "audio.capabilities": "ERR -32601: Procedure not found.",
   "bluetooth.state": { "enabled": true, "visible": false },
   "bluetooth.information": { "hwaddress": "80:20:DA:XX:XX:YY" },
