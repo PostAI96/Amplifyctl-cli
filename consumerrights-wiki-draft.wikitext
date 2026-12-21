@@ -1,0 +1,185 @@
+<!--
+  PUBLISHING NOTES (remove this comment block before saving on consumerrights.wiki)
+  - Suggested page title: Altice Amplify cloud provisioning lockout
+  - Before submitting, review and adapt this draft in your own voice to comply with
+    "Consumer Rights Wiki:AI Usage Guidelines" and "Consumer Rights Wiki:Style guide".
+  - Also review "Consumer Rights Wiki:Inclusion Guidelines" and consider adding any
+    independent media coverage, forum threads, or regulator filings as additional <ref> sources.
+  - If the wiki's "Create Incident" form provides a native Cargo/Incident infobox template,
+    replace the right-aligned summary wikitable below with that template.
+  - Verify exact [[Category:...]] names against existing categories on consumerrights.wiki
+    before publishing, and confirm the exact internal link target for the Bose SoundTouch page.
+-->
+
+{| class="wikitable" style="float:right; clear:right; margin:0 0 1em 1.5em; width:22em; font-size:90%;"
+|+ style="font-size:110%; padding:0.4em;" | '''Altice Amplify cloud provisioning lockout'''
+|-
+! scope="row" | Product
+| Altice Amplify smart speaker (Sagemcom <code>SBDV01</code>)
+|-
+! scope="row" | Company
+| Altice USA, Inc. (Optimum / Suddenlink)
+|-
+! scope="row" | Partners
+| Devialet (acoustics), Sagemcom Broadband SAS (hardware / firmware)
+|-
+! scope="row" | Launch date
+| August 2019
+|-
+! scope="row" | Firmware tested
+| <code>3.2.107-p1</code> (boot <code>4.1.1</code>, API <code>1.5.1</code>)
+|-
+! scope="row" | Android app
+| <code>com.alticeusa.amplify</code> v1.3.0.6 (bundled CA expired April 22, 2021)
+|-
+! scope="row" | Issue type
+| Cloud dependency, planned obsolescence, software-gated offline playback
+|-
+! scope="row" | Status
+| Ongoing (as of December 2026)
+|}
+
+The '''Altice Amplify cloud provisioning lockout''' is an ongoing hardware lockout affecting outright-purchased '''Altice Amplify''' smart speakers (model <code>SBDV01</code>, manufactured by Sagemcom with Devialet acoustic engineering) sold by '''Altice USA''' (parent company of Optimum and Suddenlink). Due to an unreachable or network-restricted Altice provisioning server and an abandoned companion mobile app, affected speakers are unable to play audio even from completely offline, physically wired inputs such as Optical (S/PDIF) and analog line-in, or via local Bluetooth.<ref name="report">{{cite web |title=Altice Amplify (SBDV01) Cloud Provisioning Lockout — Technical Report & Diagnostic Logs |url=https://github.com/PostAI96/Amplifyctl-cli/blob/main/docs/provisioning-lockout-report.md |website=GitHub |date=2026-12-20 |access-date=2026-12-21}}</ref>
+
+Testing documented in December 2026 across two separate units shows that the lockout is not limited to newly reset devices. A previously configured speaker that had already completed setup, retained loaded audio DSP firmware, and maintained an active connection to Amazon Alexa explicitly reported <code>"provisionState": "bricked"</code> following a hardware reboot, subsequently entered an unresponsive soft-brick state requiring a forced reset, and became trapped in the same unrecoverable setup loop.<ref name="report" />
+
+== Background ==
+
+Altice USA launched the Altice Amplify in August 2019 as a carrier-branded smart speaker pairing hands-free TV control for its ''Altice One'' platform with acoustic engineering licensed from '''Devialet''', including SPACE 360-degree spatialization, SAM (Speaker Active Matching), and a push-push dual-woofer design. The hardware was manufactured by '''Sagemcom Broadband SAS''' (model <code>SBDV01</code>) and included six far-field microphones, Amazon Alexa, Spotify Connect, Amazon Music, Bluetooth, analog line-in, and Optical (S/PDIF) audio input.<ref name="repo">{{cite web |title=Amplifyctl-cli — README & Speaker History |url=https://github.com/PostAI96/Amplifyctl-cli |website=GitHub |access-date=2026-12-21}}</ref>
+
+Following the gradual phase-out of the ''Altice One'' platform in favor of newer streaming hardware, the Amplify was quietly discontinued. Because the speaker's firmware relies on an Altice USA backend service to complete setup and validate provisioning state, owners of outright-purchased units—including units outside an active Optimum subscription—are unable to bypass setup or use local playback features when that server does not respond.<ref name="report" />
+
+== Impact on Owners ==
+
+The hardware itself remains functional, as demonstrated by working Wi-Fi/internet checks, intact local DSP telemetry, and direct Amazon Alexa connectivity on a previously configured unit prior to reset. However, firmware restrictions prevent ordinary audio use:<ref name="report" />
+
+{| class="wikitable"
+! Feature
+! Status
+! Observed behavior
+|-
+| Speaker amplifier, Wi-Fi &amp; internet
+| Working
+| Connectivity checks (HTTP, NTP, ICMP, Sagemcom telemetry) succeed; incoming TV audio briefly plays during setup voice prompts.
+|-
+| Amazon Alexa ''(prior to forced reset)''
+| Working
+| Connected directly to Amazon LWA (<code>connected / refreshed</code>) even while Altice's provisioning server was unreachable.
+|-
+| Altice setup / update server
+| Unreachable
+| <code>pod.bpe.ott.alticeusa.net</code> drops 100% of TCP connection attempts with no reply.
+|-
+| Wired Optical (S/PDIF) &amp; analog line-in
+| Blocked by software
+| Optical input is detected, but playback is muted while the speaker remains stuck in setup mode.
+|-
+| Local Bluetooth pairing
+| Blocked
+| Radio reports enabled, but nearby devices cannot discover or pair with the speaker while trapped in setup mode.
+|-
+| Previously configured unit
+| Bricked &rarr; forced reset
+| Flagged <code>"provisionState": "bricked"</code>, failed to power on until force-reset, wiped pairings, and entered the permanent setup loop.
+|}
+
+== Documented Technical Findings ==
+
+Diagnostic testing was performed on December 20, 2026 against two outright-purchased <code>SBDV01</code> speakers running firmware <code>3.2.107-p1</code>, bootloader <code>4.1.1</code>, and local control API <code>1.5.1</code> on a non-Optimum residential internet connection, using packet captures (<code>tcpdump</code>), TLS handshake testing (<code>openssl s_server</code>), local JSON-RPC 2.0 probing over <code>wss://</code>, and static analysis of the archived official Android companion app (<code>com.alticeusa.amplify</code> v1.3.0.6, <code>versionCode=31</code>).<ref name="report" />
+
+=== Software audio gate on offline wired inputs ===
+
+On a factory-reset unit (Unit #1) connected to working internet and an active Optical (TOSLINK) TV source, the speaker reported <code>audio.source: {"type": "spdifin"}</code> and <code>audio.mute: {"enabled": false}</code>, yet produced no continuous audio output. Incoming wired Optical or analog audio audibly played '''only''' during setup voice announcements and immediately re-muted afterward. This confirms that the amplifier, Optical receiver, and DSP pipeline are functional and that muting is enforced strictly by software because <code>device.setup</code> remains in state <code>"started"</code> and <code>provisionState</code> remains <code>"unknown"</code>.<ref name="report" />
+
+=== Previously configured units marked "bricked" and forced into reset ===
+
+A second, previously configured speaker (Unit #2) on the same non-Optimum network demonstrated that the lockout is not restricted to factory-reset units. Prior to reset, Unit #2 had completed setup, held loaded audio DSP firmware (<code>1.1.4</code>), remained actively authenticated with Amazon Alexa, and stored seven paired Bluetooth devices. Following a hardware reboot (<code>uptime: 114s</code>), it explicitly reported <code>"provisionState": "bricked"</code> while stuck at <code>upgrade: "Checking for update"</code>.<ref name="report" />
+
+Unit #2 subsequently entered an unresponsive soft-brick state in which it would not power on at all, with no state or load transition observed on the external power supply brick's rails. Only a forced reset caused the device to reboot. A live post-reset capture on the same unit confirmed that all saved configuration had been wiped and that the unit was trapped in the same unrecoverable setup loop as Unit #1:<ref name="report" />
+
+{| class="wikitable"
+! Field
+! Unit #2 pre-reset (configured)
+! Unit #2 post-reset (after forced reset)
+|-
+| <code>provisionState</code>
+| <code>"bricked"</code>
+| <code>"unknown"</code>
+|-
+| <code>device.setup.state</code>
+| <code>"stopped"</code>
+| <code>"started"</code>
+|-
+| <code>device.version.audio</code>
+| <code>"1.1.4"</code>
+| <code>"1.1.4"</code> (retained)
+|-
+| <code>device.updateInformation.upgrade</code>
+| <code>"Checking for update"</code>
+| <code>"Checking for update"</code>
+|-
+| <code>avs.state</code> (Amazon Alexa)
+| <code>connected / refreshed</code>
+| <code>disconnected / uninitialized</code> (wiped)
+|-
+| <code>bluetooth.devices</code>
+| 7 paired devices
+| <code>[]</code> (all wiped)
+|-
+| <code>bluetooth.state</code>
+| <code>enabled: true, visible: false</code>
+| <code>enabled: true, visible: false</code>
+|-
+| <code>network.information.internet</code>
+| <code>true</code>
+| <code>true</code>
+|}
+
+=== Local Bluetooth discoverability lockout ===
+
+Although Unit #2's Bluetooth radio reported <code>enabled: true</code>, even after placing the speaker into discoverable/pairing mode, nearby local Bluetooth devices could not discover or pair with it while it remained trapped in <code>device.setup: "started"</code> and <code>upgrade: "Checking for update"</code>. During the lockout the speaker also continued reporting <code>bluetooth.state.visible: false</code> over its local RPC API. Combined with the Optical S/PDIF and analog line-in mute gate, this eliminates all local playback paths.<ref name="report" />
+
+=== Unreachable provisioning server and strict TLS validation ===
+
+Full-packet captures established that the speaker had normal outbound internet access:<ref name="report" />
+
+* Baseline checks succeeded: <code>spectrum.s3.amazonaws.com</code> (HTTP <code>200 OK</code>), <code>checkip.amazonaws.com</code> (HTTP <code>200 OK</code>), <code>0.pool.ntp.org</code> / <code>1.pool.ntp.org</code> (NTP), <code>8.8.8.8</code> (ICMP), and Sagemcom's <code>telemetry.demonstrator.sgc-services.com</code> (complete TLS session).
+* '''<code>pod.bpe.ott.alticeusa.net</code> (<code>167.206.12.28:443</code>, Altice/Optimum IP space):''' Silently dropped all 17 TCP <code>SYN</code> packets across 6 connection attempts with zero <code>SYN-ACK</code> responses (consistent with either a decommissioned host or firewalling limited to active Optimum subscriber IPs).
+* '''<code>pod.alticeplatform.com</code> (<code>162.216.61.42:443</code>):''' Remained online with an active Sectigo OV TLS certificate (valid February 27, 2026 – February 28, 2027, <code>O=Altice USA</code>) and exchanged TLS 1.2 traffic (returning a 389-byte response to a 123-byte request, and TCP <code>RST</code> to two 400-byte requests), yet left both <code>provisionState</code> and <code>device.setup</code> stuck.
+
+When <code>pod.bpe.ott.alticeusa.net</code> was redirected locally via <code>dnsmasq</code>:
+* Pointing to a closed port 443 produced immediate TCP <code>RST</code> responses and an infinite exponential retry backoff (2 s &rarr; 4 s &rarr; 8 s &rarr; 16 s &rarr; 32 s &rarr; 64 s) without leaving <code>"Checking for update"</code>.
+* Pointing to a local <code>openssl s_server</code> listener with a self-signed certificate resulted in the speaker sending a TLS 1.3 <code>ClientHello</code> (SNI <code>pod.bpe.ott.alticeusa.net</code>) and immediately aborting with <code>fatal unknown_ca</code> (SSL alert 48), confirming strict certificate-chain validation.<ref name="report" />
+
+Probing the speaker's local WebSocket JSON-RPC 2.0 endpoint (<code>wss://&lt;speaker-ip&gt;:12345/ws-proxy/</code>) confirmed there is no local method to complete setup or cancel the update check. Out of roughly 280 candidate state strings tested against <code>device.setup</code>, only <code>"started"</code>, <code>"connected"</code>, and <code>"stopped"</code> were recognized; attempting to transition from <code>"started"</code> to either <code>"connected"</code> or <code>"stopped"</code> returned error <code>-1001 ("Invalid state transition")</code>. Dedicated stop/cancel update and setup-complete RPCs returned <code>-32601 ("Procedure not found")</code>, and <code>device.upgrade</code> parameter probes returned <code>null</code> with no state change.<ref name="report" /><ref name="protocol">{{cite web |title=Altice Amplify JSON-RPC 2.0 Protocol & CLI Reference |url=https://github.com/PostAI96/Amplifyctl-cli/blob/main/docs/protocol-and-cli.md |website=GitHub |access-date=2026-12-21}}</ref>
+
+=== Abandoned companion app and expired certificate ===
+
+The official Android companion app (<code>com.alticeusa.amplify</code> v1.3.0.6, <code>versionCode=31</code>) bundles a self-signed Sagemcom CA certificate (<code>assets/icepony.cer</code>) whose validity window expired on '''April 22, 2021''' (valid July 27, 2018 – April 22, 2021), even though live speakers serve a renewed self-signed certificate valid through January 19, 2050. Static analysis further shows that <code>FirmwareUpdateFragment.java</code> blocks setup progression when <code>provisionState</code> is either <code>"bricked"</code> or <code>"unknown"</code>, while <code>SpeakerManageFragment.java</code> blocks only <code>"bricked"</code>—explaining why force-quitting the app can briefly expose Alexa linking UI without unlocking audio on Unit #1, while also locking out previously configured units flagged <code>"bricked"</code>.<ref name="report" />
+
+== Independent Verification and Reproducibility ==
+
+An open-source, zero-dependency Python 3 diagnostic tool (<code>amplifyctl</code>) and macOS <code>dnsmasq</code> reproduction scripts are published at GitHub without redistributing any proprietary APK files, certificates, or decompiled source code. Owners and researchers can inspect live device state (<code>info</code>, <code>update status</code>, <code>rpc device.setup</code>, <code>rpc audio.source</code>), capture network traffic with <code>tcpdump</code>, and verify the strict TLS rejection independently.<ref name="repo" /><ref name="report" />
+
+== Industry Precedent and Proposed Remediation ==
+
+In May 2026, following consumer backlash over planned obsolescence in its legacy smart speaker ecosystem, Bose transitioned its SoundTouch platform with a local-mode update and public WebSocket/HTTP API specification—preserving local inputs and Spotify Connect while allowing independent developers to maintain local control (see [[Bose SoundTouch End of Life Treatment]]).
+
+Because the Altice Amplify's audio hardware, Devialet DSP, Wi-Fi, Spotify Connect, and direct Amazon Alexa (LWA/AVS) integration do not depend on Altice's servers for day-to-day operation, three proportionate remedies have been proposed:<ref name="report" />
+
+# '''Release a final offline-unlock ("sunset") firmware update and open local API:''' Remove the Altice cloud provisioning and update lock (<code>pod.bpe.ott.alticeusa.net</code>, <code>provisionState: "unknown"</code> / <code>"bricked"</code>) while preserving Wi-Fi, Amazon Alexa (keeping the Amazon AVS <code>product_id</code> active, ideally with Code-Based Linking), Spotify Connect, Devialet DSP presets, Optical S/PDIF, analog line-in, and Bluetooth—rather than downgrading the unit to Bluetooth-only. Officially document/open the local <code>/ws-proxy/</code> JSON-RPC API (and enable local extensibility so owners and open-source maintainers can integrate local streaming stacks such as AirPlay or Home Assistant) with zero ongoing cloud cost to Altice USA.
+# '''Restore or open provisioning access''' on <code>pod.bpe.ott.alticeusa.net</code> (<code>167.206.12.28:443</code>) so legitimately owned <code>SBDV01</code> speakers can clear <code>"unknown"</code> / <code>"bricked"</code> states and complete setup.
+# '''Provide compensation or refunds''' to owners of outright-purchased hardware rendered non-functional by the server shutdown or companion app abandonment.
+
+== References ==
+<references />
+
+== External links ==
+* [https://github.com/PostAI96/Amplifyctl-cli Amplifyctl-cli — Open-source diagnostic CLI and overview (GitHub)]
+* [https://github.com/PostAI96/Amplifyctl-cli/blob/main/docs/provisioning-lockout-report.md Full sanitized technical report & diagnostic logs (GitHub)]
+* [https://github.com/PostAI96/Amplifyctl-cli/blob/main/docs/protocol-and-cli.md Altice Amplify local JSON-RPC 2.0 protocol reference (GitHub)]
+
+[[Category:Incidents]]
+[[Category:Planned obsolescence]]
+[[Category:Right to Repair]]
+[[Category:Altice USA]]
