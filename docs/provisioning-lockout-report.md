@@ -646,6 +646,6 @@ error:0A000418:SSL routines:ssl3_read_bytes:tlsv1 alert unknown ca:ssl/record/re
 
 Because outright-purchased consumer audio hardware should not be rendered unusable for **local, offline wired playback** by a discontinued or IP-restricted backend server—affecting both factory-reset units (`provisionState: "unknown"`, `device.setup: "started"`) and previously configured units (`provisionState: "bricked"`, `device.setup: "stopped"`)—the requested remediation from Altice USA / Optimum is one of the following:
 
-1. **Restore / open provisioning access** on `pod.bpe.ott.alticeusa.net` (`167.206.12.28:443`) so legitimately owned `SBDV01` speakers can clear `provisionState: "unknown"` / `"bricked"`, complete setup, and exit `device.setup: "started"`.
-2. **Release a final offline-unlock ("sunset") firmware update** (similar to other discontinued smart devices) that removes the cloud provisioning gate and allows local Optical S/PDIF, line-in, and Bluetooth audio playback without backend activation.
+1. **Release a final offline-unlock ("sunset") firmware update** (similar to other discontinued smart devices) that removes the cloud provisioning gate and allows local Optical S/PDIF, line-in, and Bluetooth audio playback without backend activation.
+2. **Restore / open provisioning access** on `pod.bpe.ott.alticeusa.net` (`167.206.12.28:443`) so legitimately owned `SBDV01` speakers can clear `provisionState: "unknown"` / `"bricked"`, complete setup, and exit `device.setup: "started"`.
 3. **Provide compensation / refund** to owners of outright-purchased hardware rendered non-functional by the server shutdown or companion app abandonment.
