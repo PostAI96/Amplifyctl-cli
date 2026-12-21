@@ -9,6 +9,7 @@ decompiled/
 *.pcap
 *.pcapng
 AmplifySSL.txt
+AmplifyV1Firmware.txt
 dnsmasqcaviats.txt
 
 # Local personal filing drafts (kept locally so personal info is never committed)
