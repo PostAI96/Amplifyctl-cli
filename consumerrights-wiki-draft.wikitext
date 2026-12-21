@@ -41,7 +41,7 @@
 
 The '''Altice Amplify cloud provisioning lockout''' is an ongoing hardware lockout affecting outright-purchased '''Altice Amplify''' smart speakers (model <code>SBDV01</code>, manufactured by Sagemcom with Devialet acoustic engineering) sold by '''Altice USA''' (parent company of Optimum and Suddenlink). Due to an unreachable or network-restricted Altice provisioning server and an abandoned companion mobile app, affected speakers are unable to play audio even from completely offline, physically wired inputs such as Optical (S/PDIF) and analog line-in, or via local Bluetooth.<ref name="report">{{cite web |title=Altice Amplify (SBDV01) Cloud Provisioning Lockout — Technical Report & Diagnostic Logs |url=https://github.com/PostAI96/Amplifyctl-cli/blob/main/docs/provisioning-lockout-report.md |website=GitHub |date=2026-12-20 |access-date=2026-12-21}}</ref>
 
-Testing documented in December 2026 across two separate units shows that the lockout is not limited to newly reset devices. A previously configured speaker that had already completed setup, retained loaded audio DSP firmware, and maintained an active connection to Amazon Alexa explicitly reported <code>"provisionState": "bricked"</code> following a hardware reboot, subsequently entered an unresponsive soft-brick state requiring a forced reset, and became trapped in the same unrecoverable setup loop.<ref name="report" />
+Testing documented in December 2026 across two separate, previously working units bought from different sellers shows that both locked themselves out on their own without being reset, modified, or reconfigured first. Unit #1 announced aloud "There seems to be a problem with your account. Please contact your local customer service center." and was reset only afterward in an attempt to recover it. Unit #2 worked normally for over a year before explicitly reporting <code>"provisionState": "bricked"</code> shortly after an ordinary hardware reboot, entering an unresponsive soft-brick state requiring a forced reset, and becoming trapped in the same unrecoverable setup loop.<ref name="report" />
 
 == Background ==
 
@@ -78,9 +78,13 @@ The hardware itself remains functional, as demonstrated by working Wi-Fi/interne
 | Blocked
 | Radio reports enabled, but nearby devices cannot discover or pair with the speaker while trapped in setup mode.
 |-
-| Previously configured unit
-| Bricked &rarr; forced reset
-| Flagged <code>"provisionState": "bricked"</code>, failed to power on until force-reset, wiped pairings, and entered the permanent setup loop.
+| Account error message
+| Misleading
+| Displays "problem with your account" for both <code>"bricked"</code> and <code>"unknown"</code> states, sending non-Optimum buyers to customer service.
+|-
+| Previously working units (both #1 &amp; #2)
+| Self-locked &rarr; reset loop
+| Both locked themselves out on their own; recovery resets wiped pairings and trapped both in the permanent setup loop.
 |}
 
 == Documented Technical Findings ==
@@ -89,7 +93,7 @@ Diagnostic testing was performed on December 20, 2026 against two outright-purch
 
 === Software audio gate on offline wired inputs ===
 
-On a factory-reset unit (Unit #1) connected to working internet and an active Optical (TOSLINK) TV source, the speaker reported <code>audio.source: {"type": "spdifin"}</code> and <code>audio.mute: {"enabled": false}</code>, yet produced no continuous audio output. Incoming wired Optical or analog audio audibly played '''only''' during setup voice announcements and immediately re-muted afterward. This confirms that the amplifier, Optical receiver, and DSP pipeline are functional and that muting is enforced strictly by software because <code>device.setup</code> remains in state <code>"started"</code> and <code>provisionState</code> remains <code>"unknown"</code>.<ref name="report" />
+Unit #1 originally operated normally before announcing aloud "There seems to be a problem with your account. Please contact your local customer service center." and repeating it on button presses; it was factory-reset only afterward in an attempt to recover it. Post-reset, while connected to working internet and an active Optical (TOSLINK) TV source, the speaker reported <code>audio.source: {"type": "spdifin"}</code> and <code>audio.mute: {"enabled": false}</code>, yet produced no continuous audio output. Incoming wired Optical or analog audio audibly played '''only''' during setup voice announcements and immediately re-muted afterward. This confirms that the amplifier, Optical receiver, and DSP pipeline are functional and that muting is enforced strictly by software because <code>device.setup</code> remains in state <code>"started"</code> and <code>provisionState</code> remains <code>"unknown"</code>.<ref name="report" />
 
 === Previously configured units marked "bricked" and forced into reset ===
 
@@ -153,9 +157,11 @@ When <code>pod.bpe.ott.alticeusa.net</code> was redirected locally via <code>dns
 
 Probing the speaker's local WebSocket JSON-RPC 2.0 endpoint (<code>wss://&lt;speaker-ip&gt;:12345/ws-proxy/</code>) confirmed there is no local method to complete setup or cancel the update check. Out of roughly 280 candidate state strings tested against <code>device.setup</code>, only <code>"started"</code>, <code>"connected"</code>, and <code>"stopped"</code> were recognized; attempting to transition from <code>"started"</code> to either <code>"connected"</code> or <code>"stopped"</code> returned error <code>-1001 ("Invalid state transition")</code>. Dedicated stop/cancel update and setup-complete RPCs returned <code>-32601 ("Procedure not found")</code>, and <code>device.upgrade</code> parameter probes returned <code>null</code> with no state change.<ref name="report" /><ref name="protocol">{{cite web |title=Altice Amplify JSON-RPC 2.0 Protocol & CLI Reference |url=https://github.com/PostAI96/Amplifyctl-cli/blob/main/docs/protocol-and-cli.md |website=GitHub |access-date=2026-12-21}}</ref>
 
-=== Abandoned companion app and expired certificate ===
+=== Abandoned companion app and misleading account error ===
 
-The official Android companion app (<code>com.alticeusa.amplify</code> v1.3.0.6, <code>versionCode=31</code>) bundles a self-signed Sagemcom CA certificate (<code>assets/icepony.cer</code>) whose validity window expired on '''April 22, 2021''' (valid July 27, 2018 – April 22, 2021), even though live speakers serve a renewed self-signed certificate valid through January 19, 2050. Static analysis further shows that <code>FirmwareUpdateFragment.java</code> blocks setup progression when <code>provisionState</code> is either <code>"bricked"</code> or <code>"unknown"</code>, while <code>SpeakerManageFragment.java</code> blocks only <code>"bricked"</code>—explaining why force-quitting the app can briefly expose Alexa linking UI without unlocking audio on Unit #1, while also locking out previously configured units flagged <code>"bricked"</code>.<ref name="report" />
+The official Android companion app (<code>com.alticeusa.amplify</code> v1.3.0.6, <code>versionCode=31</code>) bundles a self-signed Sagemcom CA certificate (<code>assets/icepony.cer</code>) whose validity window expired on '''April 22, 2021''' (valid July 27, 2018 – April 22, 2021), even though live speakers serve a renewed self-signed certificate valid through January 19, 2050. Static analysis of <code>res/values/strings.xml</code> also confirms the exact error text shown by <code>AccountContactSupportFragment</code>: <code>provision_contactsupport_title</code> (<code>"There seems to be a problem with your account."</code>) and <code>provision_contactsupport_subtitle</code> (<code>"Please contact your local customer service center."</code>). <code>FirmwareUpdateFragment.java</code> opens that screen whenever <code>provisionState</code> is either <code>"bricked"</code> or <code>"unknown"</code>—while <code>SpeakerManageFragment.java</code> blocks only <code>"bricked"</code>—meaning the app blames the owner's account when the speaker simply failed to reach Altice, sending outright buyers with no Optimum account to customer service for an account they do not have.<ref name="report" />
+
+The most likely explanation for the lockout is that speakers check in with Altice's server, receive no answer, and lock themselves; because the exact transition packet was not captured, this is noted as an inference rather than direct proof.<ref name="report" />
 
 == Independent Verification and Reproducibility ==
 
@@ -163,7 +169,7 @@ An open-source, zero-dependency Python 3 diagnostic tool (<code>amplifyctl</code
 
 == Industry Precedent and Proposed Remediation ==
 
-In May 2026, following consumer backlash over planned obsolescence in its legacy smart speaker ecosystem, Bose transitioned its SoundTouch platform with a local-mode update and public WebSocket/HTTP API specification—preserving local inputs and Spotify Connect while allowing independent developers to maintain local control (see [[Bose SoundTouch End of Life Treatment]]).
+When Bose ended SoundTouch cloud support on May 6, 2026, it set a constructive industry precedent by keeping the speakers controllable locally, keeping Bluetooth, AUX, AirPlay, and Spotify Connect working, and publishing its API documentation for independent developers (see [[Bose SoundTouch End of Life Treatment]]).<ref name="bose">{{cite web |title=SoundTouch End of Life |url=https://www.bose.com/soundtouch-end-of-life |website=Bose |access-date=2026-12-21}}</ref>
 
 Because the Altice Amplify's audio hardware, Devialet DSP, Wi-Fi, Spotify Connect, and direct Amazon Alexa (LWA/AVS) integration do not depend on Altice's servers for day-to-day operation, three proportionate remedies have been proposed:<ref name="report" />
 

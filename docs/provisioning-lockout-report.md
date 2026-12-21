@@ -1,17 +1,19 @@
 # Altice Amplify (`SBDV01`) Cloud Provisioning Lockout — Technical Report & Diagnostic Logs
 
 **Date of Testing:** December 20, 2026  
-**Scope:** Interoperability and failure analysis of **two** outright-purchased Altice Amplify smart speaker units (`SBDV01`) on a non-Optimum residential internet connection: **Unit #1** (factory-reset) and **Unit #2** (previously set up, working, and actively linked to Amazon Alexa until rebooting).  
+**Scope:** Interoperability and failure analysis of **two** outright-purchased Altice Amplify smart speaker units (`SBDV01`) on a non-Optimum residential internet connection: **Unit #1** (working unit that locked itself out and spoke the account error message on its own, reset only afterward trying to recover it) and **Unit #2** (working unit for over a year that entered `"bricked"` shortly after an ordinary restart, then required a forced reset).  
 **Note on Redaction:** Personal identifiers (Wi-Fi SSIDs, router BSSIDs, exact unit MAC suffixes, full serial numbers, personal Bluetooth device names and MAC addresses, private LAN IP addresses, local hostnames, and local filesystem paths) have been redacted. All vendor hostnames, public IPs, firmware versions, certificates, error codes, and packet-level behaviors are preserved verbatim.
 
 ---
 
 ## 1. Executive Summary
 
-Altice Amplify smart speakers (Sagemcom `SBDV01`, engineered with Devialet acoustics) purchased outright are disabled from normal operation by Altice's backend provisioning state. Crucially, testing of **two separate units** demonstrates that this lockout affects **both**:
+Altice Amplify smart speakers (Sagemcom `SBDV01`, engineered with Devialet acoustics) purchased outright are disabled from normal operation by Altice's backend provisioning state. Crucially, testing of **two separate working units** bought from different sellers demonstrates that **both locked themselves out on their own**, without being reset, modified, or reconfigured first:
 
-- **Factory-reset units (Unit #1):** Cannot pass audio—**not even from offline, physically wired Optical (S/PDIF) or line-in inputs**—because setup cannot finish (`provisionState: "unknown"`, `device.setup: {"state": "started"}`).
-- **Previously set-up, working units (Unit #2):** Even a speaker that already completed setup (`device.setup: {"state": "stopped"}`), carries loaded audio DSP firmware (`audio: "1.1.4"`), remains **actively connected to Amazon Alexa** (`avs.state: connected / refreshed`), and retains **7 previously paired Bluetooth devices** explicitly reported **`provisionState: "bricked"`** after a hardware reboot while stuck at `upgrade: "Checking for update"`, then entered an unresponsive soft-brick state where it would not power on (no rail state/load change on the external power supply brick) until a **forced reset** rebooted it straight into the same unrecoverable setup/provisioning loop as Unit #1. A live post-reset capture confirmed all saved configuration was wiped (`provisionState`: `"bricked"` → `"unknown"`, `device.setup`: `"stopped"` → `"started"`, Alexa `disconnected / uninitialized`, `bluetooth.devices: []`, while `audio: "1.1.4"` remained and `upgrade` stayed stuck at `"Checking for update"`). Even with its Bluetooth radio enabled (`bluetooth.state.enabled: true`) and placed in discoverable mode, **nearby Bluetooth devices cannot find or pair with the speaker** while trapped in setup mode—leaving Optical S/PDIF, analog line-in, and Bluetooth playback all unusable.
+- **Unit #1 (self-locked, then reset for recovery):** While working normally, Unit #1 announced aloud *"There seems to be a problem with your account. Please contact your local customer service center."* and repeated it on button presses. Only afterward was it factory-reset in an attempt to recover it; since then it cannot pass audio—**not even from offline, physically wired Optical (S/PDIF) or line-in inputs**—because setup cannot finish (`provisionState: "unknown"`, `device.setup: {"state": "started"}`).
+- **Unit #2 (working >1 yr, self-locked on reboot):** Even a speaker that worked normally for over a year, had already completed setup (`device.setup: {"state": "stopped"}`), carried loaded audio DSP firmware (`audio: "1.1.4"`), remained **actively connected to Amazon Alexa** (`avs.state: connected / refreshed`), and retained **7 previously paired Bluetooth devices** explicitly reported **`provisionState: "bricked"`** shortly after an ordinary hardware reboot while stuck at `upgrade: "Checking for update"`, then entered an unresponsive soft-brick state where it would not power on (no rail state/load change on the external power supply brick) until a **forced reset** rebooted it straight into the same unrecoverable setup/provisioning loop as Unit #1. A live post-reset capture confirmed all saved configuration was wiped (`provisionState`: `"bricked"` → `"unknown"`, `device.setup`: `"stopped"` → `"started"`, Alexa `disconnected / uninitialized`, `bluetooth.devices: []`, while `audio: "1.1.4"` remained and `upgrade` stayed stuck at `"Checking for update"`). Even with its Bluetooth radio enabled (`bluetooth.state.enabled: true`) and placed in discoverable mode, **nearby Bluetooth devices cannot find or pair with the speaker** while trapped in setup mode—leaving Optical S/PDIF, analog line-in, and Bluetooth playback all unusable.
+
+> **Note on Inference vs. Observation:** The most likely explanation is that the speakers check in with Altice's server, receive no answer, and lock themselves. Because the exact moment either speaker transitioned was not captured, this is presented as an inference rather than direct proof.
 
 Packet captures, live local JSON-RPC probing, TLS handshake logs, and static analysis of the official Android companion app establish the following chain of failure:
 
@@ -27,7 +29,7 @@ Packet captures, live local JSON-RPC probing, TLS handshake logs, and static ana
 
 ## 2. Hardware, Firmware & Software Tested
 
-| Component | Unit #1 (Factory-Reset) | Unit #2 (Previously Set Up) |
+| Component | Unit #1 (Self-Locked, Then Reset) | Unit #2 (Working >1 Yr, Self-Locked on Reboot) |
 | --- | --- | --- |
 | Product | Altice Amplify smart speaker | Altice Amplify smart speaker |
 | Hardware Model / ID | Sagemcom `SBDV01` (`productID: 3K`, `usageID: 02`) | Sagemcom `SBDV01` (`productID: 3K`, `usageID: 02`) |
@@ -66,9 +68,14 @@ Validity:
 Serial: FDE566D95E12B816
 ```
 
-### Why Force-Quitting the App Reaches Alexa UI Without Unlocking Audio
-Static analysis of the official Android APK explains why force-quitting and reopening the app appears to bypass the update screen without enabling audio:
-- `FirmwareUpdateFragment.java:116` blocks setup progression if `provisionState` is `"bricked"` **or** `"unknown"`, redirecting to `AccountContactSupportFragment` ("There seems to be a problem with your account. Please contact your local customer service center.").
+### Why Force-Quitting the App Reaches Alexa UI & Why the Error Message Is Misleading
+Static analysis of the official Android APK reveals the exact error strings from `res/values/strings.xml` (`fragment_account_contactsupport.xml`):
+
+- `provision_contactsupport_title`: `"There seems to be a problem with your account."`
+- `provision_contactsupport_subtitle`: `"Please contact your local customer service center."`
+
+These strings explain both the misleading voice/app message and why force-quitting and reopening the app appears to bypass the update screen without enabling audio:
+- `FirmwareUpdateFragment.java:116` blocks setup progression and opens `AccountContactSupportFragment` whenever `provisionState` is `"bricked"` **or** `"unknown"`. Because `"unknown"` is simply the status speakers report while Altice's server does not answer, the app blames the owner's account when the speaker simply failed to reach Altice—sending outright buyers with no Optimum account to customer service for an account they do not have.
 - `SpeakerManageFragment.java:236` only blocks `"bricked"`, allowing users who restart the app to view volume and link Alexa (`avs.login`), even though the speaker firmware itself still enforces `device.setup: "started"` and keeps audio muted.
 - The app sends **no** local "provisioning complete" or `device.setup` RPC command anywhere in `SetupAddingFragment.java`, `FirmwareUpdateFragment.java`, `AlexaSetupFragment.java`, or `SetupCompleteFragment.java`.
 
@@ -76,7 +83,7 @@ Static analysis of the official Android APK explains why force-quitting and reop
 
 ## 4. Finding 2: Software Audio Gate on Physical Inputs
 
-Live telemetry captured directly from the speaker over `wss://<speaker-ip>:12345/ws-proxy/` while connected to a working internet connection and an active TV Optical (TOSLINK) source:
+Live telemetry captured directly from Unit #1 over `wss://<speaker-ip>:12345/ws-proxy/` *after the recovery reset following its self-lockout*, while connected to a working internet connection and an active TV Optical (TOSLINK) source:
 
 ```json
 {
@@ -193,7 +200,7 @@ A second, previously configured Altice Amplify (`SBDV01`) on the same non-Optimu
 
 ### Side-by-Side Comparison (Unit #1 vs. Unit #2)
 
-| Field | Unit #1 (Factory-Reset) | Unit #2 (Previously Set Up) |
+| Field | Unit #1 (Self-Locked, Then Reset) | Unit #2 (Working >1 Yr, Self-Locked on Reboot) |
 | --- | --- | --- |
 | **`provisionState`** | `"unknown"` | **`"bricked"`** |
 | **`device.setup.state`** | `"started"` | **`"stopped"`** (setup previously completed) |
@@ -646,8 +653,9 @@ error:0A000418:SSL routines:ssl3_read_bytes:tlsv1 alert unknown ca:ssl/record/re
 
 Because outright-purchased consumer audio hardware should not be rendered unusable for **local, offline wired playback** by a discontinued or IP-restricted backend server—affecting both factory-reset units (`provisionState: "unknown"`, `device.setup: "started"`) and previously configured units (`provisionState: "bricked"`, `device.setup: "stopped"`)—the requested remediation from Altice USA / Optimum is one of the following:
 
-1. **Release a final offline-unlock ("sunset") firmware update and open local API** modeled on **Bose's May 2026 SoundTouch sunset** (which preserved local inputs and Spotify Connect while publishing the local WebSocket/HTTP API specification). Specifically:
+1. **Release a final offline-unlock ("sunset") firmware update and open local API:**
    - Remove the Altice cloud provisioning and update lock (`pod.bpe.ott.alticeusa.net`, `provisionState: "unknown"` / `"bricked"`) while **preserving existing non-Altice smart and local capabilities**—Wi-Fi, **Amazon Alexa (AVS/LWA** — keeping the Amazon AVS `product_id` active in the Amazon Developer Console and ideally supporting Code-Based Linking), **Spotify Connect**, **Devialet DSP presets**, **Optical S/PDIF**, **analog line-in**, and **Bluetooth**—rather than stripping the speaker down to a Bluetooth-only device.
    - Officially document/open the local `/ws-proxy/` JSON-RPC API (and enable local extensibility/developer access so owners and open-source maintainers can integrate local streaming stacks such as AirPlay or Home Assistant) with zero ongoing cloud cost to Altice USA.
+   - *Industry precedent:* When Bose ended SoundTouch cloud support on [May 6, 2026](https://www.bose.com/soundtouch-end-of-life), it kept the speakers controllable locally, kept Bluetooth, AUX, AirPlay, and Spotify Connect working, and published its API documentation for independent developers.
 2. **Restore / open provisioning access** on `pod.bpe.ott.alticeusa.net` (`167.206.12.28:443`) so legitimately owned `SBDV01` speakers can clear `provisionState: "unknown"` / `"bricked"`, complete setup, and exit `device.setup: "started"`.
 3. **Provide compensation / refund** to owners of outright-purchased hardware rendered non-functional by the server shutdown or companion app abandonment.
