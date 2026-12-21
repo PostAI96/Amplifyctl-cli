@@ -11,11 +11,11 @@
 Altice Amplify smart speakers (Sagemcom `SBDV01`, engineered with Devialet acoustics) purchased outright are disabled from normal operation by Altice's backend provisioning state. Crucially, testing of **two separate units** demonstrates that this lockout affects **both**:
 
 - **Factory-reset units (Unit #1):** Cannot pass audio—**not even from offline, physically wired Optical (S/PDIF) or line-in inputs**—because setup cannot finish (`provisionState: "unknown"`, `device.setup: {"state": "started"}`).
-- **Previously set-up, working units (Unit #2):** Even a speaker that already completed setup (`device.setup: {"state": "stopped"}`), carries loaded audio DSP firmware (`audio: "1.1.4"`), remains **actively connected to Amazon Alexa** (`avs.state: connected / refreshed`), and retains **7 previously paired Bluetooth devices** explicitly reported **`provisionState: "bricked"`** after a hardware reboot while stuck at `upgrade: "Checking for update"`, then entered an unresponsive soft-brick state where it would not power on (no rail state/load change on the external power supply brick) until a **forced reset** rebooted it straight into the same unrecoverable setup/provisioning loop as Unit #1.
+- **Previously set-up, working units (Unit #2):** Even a speaker that already completed setup (`device.setup: {"state": "stopped"}`), carries loaded audio DSP firmware (`audio: "1.1.4"`), remains **actively connected to Amazon Alexa** (`avs.state: connected / refreshed`), and retains **7 previously paired Bluetooth devices** explicitly reported **`provisionState: "bricked"`** after a hardware reboot while stuck at `upgrade: "Checking for update"`, then entered an unresponsive soft-brick state where it would not power on (no rail state/load change on the external power supply brick) until a **forced reset** rebooted it straight into the same unrecoverable setup/provisioning loop as Unit #1. A live post-reset capture confirmed all saved configuration was wiped (`provisionState`: `"bricked"` → `"unknown"`, `device.setup`: `"stopped"` → `"started"`, Alexa `disconnected / uninitialized`, `bluetooth.devices: []`, while `audio: "1.1.4"` remained and `upgrade` stayed stuck at `"Checking for update"`). Even with its Bluetooth radio enabled (`bluetooth.state.enabled: true`) and placed in discoverable mode, **nearby Bluetooth devices cannot find or pair with the speaker** while trapped in setup mode—leaving Optical S/PDIF, analog line-in, and Bluetooth playback all unusable.
 
 Packet captures, live local JSON-RPC probing, TLS handshake logs, and static analysis of the official Android companion app establish the following chain of failure:
 
-1. **Active lockout and soft-brick cycle on previously working units:** Unit #2 explicitly reported `"provisionState": "bricked"` (matching the literal constant `DEVICE_INFO_PROVISION_STATE_BRICKED = "bricked"` in the companion app) despite `device.setup: "stopped"`, loaded audio firmware `1.1.4`, working internet, and live Alexa LWA authentication. It subsequently entered an unresponsive soft-brick state (no power-on and no rail state transition on the external power brick), forcing a hard reset that wiped its prior configuration and trapped it in the same unrecoverable setup/update loop (`device.setup: "started"`, unreachable `pod.bpe.ott.alticeusa.net`) as Unit #1. This rules out any claim that the outage affects only new onboarding or voluntarily factory-reset units.
+1. **Active lockout, soft-brick cycle, and total local playback loss on previously working units:** Unit #2 explicitly reported `"provisionState": "bricked"` (matching the literal constant `DEVICE_INFO_PROVISION_STATE_BRICKED = "bricked"` in the companion app) despite `device.setup: "stopped"`, loaded audio firmware `1.1.4`, working internet, and live Alexa LWA authentication. It subsequently entered an unresponsive soft-brick state (no power-on and no rail state transition on the external power brick), forcing a hard reset that wiped its prior configuration (`provisionState: "unknown"`, `device.setup: "started"`, Alexa `disconnected / uninitialized`, `bluetooth.devices: []`) and trapped it in the same unrecoverable setup/update loop (unreachable `pod.bpe.ott.alticeusa.net`) as Unit #1. Even with its Bluetooth radio enabled and discoverable, local Bluetooth devices cannot discover or pair with it due to the setup lockout—eliminating wired Optical, analog line-in, and Bluetooth playback alike. This rules out any claim that the outage affects only new onboarding or voluntarily factory-reset units.
 2. **Software audio gate:** On Unit #1, Optical input is physically detected (`audio.source: {"type": "spdifin"}`, `audio.mute: {"enabled": false}`), and wired input audio briefly plays **whenever the speaker unmutes to announce a setup voice prompt**, immediately muting again afterward. The amplifier and S/PDIF DSP path work; firmware holds audio muted strictly because setup/provisioning has not completed (`device.setup: {"state": "started"}`, `provisionState: "unknown"`).
 3. **Unreachable Altice backend:** The speaker's update and provisioning loop connects to `pod.bpe.ott.alticeusa.net` (`167.206.12.28`, Cablevision/Optimum IP space) on TCP port `443`. Every TCP `SYN` packet receives **zero response** (silently dropped—either permanently decommissioned or firewalled to active Optimum subscriber IPs).
 4. **No local recovery or bypass:** The speaker's local `/ws-proxy/` JSON-RPC 2.0 API exposes no command to cancel `"Checking for update"` or exit `device.setup: "started"` (`stopped` and `connected` both return `-1001: Invalid state transition`).
@@ -211,16 +211,34 @@ A second, previously configured Altice Amplify (`SBDV01`) on the same non-Optimu
 In the decompiled Android APK, `PodConstant.DEVICE_INFO_PROVISION_STATE_BRICKED = "bricked"` is enforced as a hard blocker in **both** `FirmwareUpdateFragment.java:116` **and** `SpeakerManageFragment.java:236`. Consequently, even previously configured, Alexa-connected units cannot bypass the lockout through the official companion app or resume normal operation after rebooting.
 
 ### Subsequent Soft-Brick & Forced-Reset Loop
-Following capture of the dump below, Unit #2 exhibited an inescapable four-stage failure cycle:
+Following capture of the pre-reset dump below, Unit #2 exhibited an inescapable four-stage failure cycle:
 
 1. **Configured unit flagged `"bricked"`:** After a hardware reboot (`uptime: 114s`), Unit #2—despite having completed setup (`device.setup: "stopped"`), loaded audio DSP firmware (`1.1.4`), active Alexa LWA authentication (`connected / refreshed`), and 7 paired Bluetooth devices—explicitly reported `"provisionState": "bricked"` while stuck at `upgrade: "Checking for update"`.
 2. **Unresponsive soft-brick:** Unit #2 then entered an unresponsive state in which it would not power on at all, with no state or load transition observed on the external power supply brick's rails.
 3. **Forced reset required:** Only a forced reset caused the speaker to reboot.
-4. **Post-reset lockout loop:** That forced reset wiped Unit #2's saved Wi-Fi, Alexa, and Bluetooth configuration (dropping it off the local network) and trapped it in the same unrecoverable setup/provisioning loop (`device.setup: "started"` / unreachable `pod.bpe.ott.alticeusa.net`) documented on Unit #1.
+4. **Post-reset lockout loop:** That forced reset wiped Unit #2's saved Alexa and Bluetooth pairings and trapped it in the same unrecoverable setup/provisioning loop (`device.setup: "started"` / unreachable `pod.bpe.ott.alticeusa.net`) documented on Unit #1—confirmed directly via a live post-reset mDNS capture on the exact same unit (`OQ2202801XXXXXX`).
 
-Because even a previously working speaker that was **never voluntarily factory-reset** is forced into a reset by this soft-brick state and then permanently trapped behind the unreachable provisioning server, the failure cycle leaves owners with no recovery path.
+#### Unit #2 Before vs. After Forced Reset
 
-### Sanitized Live JSON-RPC Dump — Unit #2
+| Field | Unit #2 Pre-Reset (Configured) | Unit #2 Post-Reset (Forced Reset) |
+| --- | --- | --- |
+| **Serial / Wi-Fi / BT MAC** | `OQ2202801XXXXXX` / `E4:C0:E2:XX:XX:XX` / `E4:C0:E2:XX:XX:YY` | Same unit (`OQ2202801XXXXXX`) |
+| **`provisionState`** | **`"bricked"`** | **`"unknown"`** |
+| **`device.setup.state`** | **`"stopped"`** | **`"started"`** |
+| **`device.version.audio`** | `"1.1.4"` | `"1.1.4"` *(retained)* |
+| **`device.updateInformation.upgrade`** | `"Checking for update"` | `"Checking for update"` |
+| **`avs.state` (Amazon Alexa)** | `connected / refreshed` | **`disconnected / uninitialized`** *(wiped)* |
+| **`bluetooth.devices`** | **7 paired devices** | **`[]`** *(all wiped)* |
+| **`bluetooth.state`** | `{"enabled": true, "visible": false}` | `{"enabled": true, "visible": false}` *(see note below)* |
+| **`network.information.internet`** | `true` (`5GHz`, channel `44`, quality `45`, `connected`) | `true` (`5GHz`, channel `64`, quality `72`, `connected`) |
+| **`device.system.power`** | `uptime: 114s`, `lastRebootReason: "hardware"` | `uptime: 650s`, `lastRebootReason: "hardware"` |
+
+#### Bluetooth Discoverability Lockout
+Even though Unit #2's Bluetooth radio reports enabled (`bluetooth.state.enabled: true`, `hwaddress: E4:C0:E2:XX:XX:YY`) and is placed into discoverable/pairing mode on the device, **nearby local Bluetooth devices cannot discover or pair with the speaker** while it is trapped in `device.setup: "started"` / `upgrade: "Checking for update"`. Combined with the Optical S/PDIF and analog line-in mute gate documented on Unit #1, **all** local playback methods (Optical S/PDIF, analog line-in, and Bluetooth) are blocked by the cloud setup gate. Note also that the speaker still reports `bluetooth.state.visible: false` over RPC during the lockout.
+
+Because even a previously working speaker that was **never voluntarily factory-reset** is forced into a reset by this soft-brick state and then permanently trapped behind the unreachable provisioning server—without even local Bluetooth fallback—the failure cycle leaves owners with no recovery path.
+
+### Sanitized Live JSON-RPC Dump — Unit #2 (Pre-Reset)
 
 ```json
 {
@@ -343,6 +361,120 @@ Because even a previously working speaker that was **never voluntarily factory-r
     "type": "LWA",
     "connection": "connected",
     "auth": "refreshed"
+  },
+  "avs.settings": {
+    "language": "en-US"
+  }
+}
+```
+
+### Sanitized Live Post-Reset JSON-RPC Dump — Unit #2
+
+Captured live over mDNS (`_wss._tcp`) after the forced reset and Wi-Fi reconnection (`uptime: 650s`, `lastRebootReason: "hardware"`):
+
+```json
+{
+  "device.information": {
+    "id": "SBDV01",
+    "name": "amplify",
+    "friendlyName": "amplify",
+    "serialNumber": "OQ2202801XXXXXX",
+    "provisionState": "unknown",
+    "productID": "3K",
+    "usageID": "02",
+    "defaultLanguage": "US"
+  },
+  "device.version": {
+    "api": "1.5.1",
+    "firmware": "3.2.107-p1",
+    "audio": "1.1.4",
+    "boot": "4.1.1"
+  },
+  "device.setup": {
+    "state": "started"
+  },
+  "device.updateInformation": {
+    "firmware": "N/A",
+    "upgrade": "Checking for update",
+    "api": "N/A",
+    "audio": "N/A"
+  },
+  "device.system": {
+    "disk": { "size": 56576, "free": 0 },
+    "cpu": {
+      "coreCount": 4,
+      "idle": 68.998028,
+      "system": 2.704416,
+      "user": 28.266851,
+      "iowait": 0.030705,
+      "loadAverage": "2.230000 , 2.000000 , 1.150000"
+    },
+    "memory": {
+      "total": 1010440,
+      "free": 685636,
+      "available": 816884,
+      "cached": 98976,
+      "buffers": 37096
+    },
+    "temperature": { "soc": 47.0, "mainBoard": 31.0 },
+    "power": { "uptime": 650, "lastRebootReason": "hardware" }
+  },
+  "network.information": {
+    "wireless": {
+      "ssid": "<HOME-WIFI-SSID>",
+      "bssid": "<ROUTER-BSSID>",
+      "secured": true,
+      "band": "5GHz",
+      "channel": 64,
+      "quality": 72,
+      "security": [{ "auth": "wpa2-psk", "encryption": ["ccmp"] }],
+      "status": "connected"
+    },
+    "interface": {
+      "address": "<LAN-IP>",
+      "netmask": "255.255.255.0",
+      "gateway": "<LAN-GATEWAY>",
+      "hwaddress": "E4:C0:E2:XX:XX:XX",
+      "dns": ["8.8.8.8", "8.8.4.4", "<LAN-GATEWAY>"]
+    },
+    "internet": true
+  },
+  "network.getWirelessProfiles": [
+    {
+      "ssid": "<HOME-WIFI-SSID>",
+      "bssid": "0:0:0:0:0:0",
+      "secured": true,
+      "connected": true
+    }
+  ],
+  "audio.source": { "type": "none" },
+  "audio.mute": { "enabled": false },
+  "audio.volume": { "speaker": 50, "alerts": 50 },
+  "audio.capabilities": {
+    "presets": [
+      "TV Movies",
+      "Music Punchy",
+      "Music Punchy/Fidelity",
+      "Music Fidelity",
+      "TV Speech Mode",
+      "TV Sports Mode"
+    ],
+    "sources": ["none", "streaming", "linein", "spdifin", "wireless"]
+  },
+  "bluetooth.state": { "enabled": true, "visible": false },
+  "bluetooth.information": { "hwaddress": "E4:C0:E2:XX:XX:YY" },
+  "bluetooth.devices": [],
+  "player.state": { "state": "stopped" },
+  "player.metadata": {},
+  "player.position": { "position": 0 },
+  "group.state": {
+    "state": "single",
+    "backend": { "state": "unknown", "code": 0 }
+  },
+  "avs.state": {
+    "type": "LWA",
+    "connection": "disconnected",
+    "auth": "uninitialized"
   },
   "avs.settings": {
     "language": "en-US"

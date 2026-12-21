@@ -11,6 +11,9 @@ decompiled/
 AmplifySSL.txt
 dnsmasqcaviats.txt
 
+# Local personal filing drafts (kept locally so personal info is never committed)
+optimum-filings-and-demand-letter.md
+
 # Python & packaging
 __pycache__/
 *.py[cod]
