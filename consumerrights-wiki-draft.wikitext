@@ -41,7 +41,7 @@
 
 The '''Altice Amplify cloud provisioning lockout''' is an ongoing hardware lockout affecting outright-purchased '''Altice Amplify''' smart speakers (model <code>SBDV01</code>, manufactured by Sagemcom with Devialet acoustic engineering) sold by '''Altice USA''' (parent company of Optimum and Suddenlink). Due to an unreachable or network-restricted Altice provisioning server and an abandoned companion mobile app, affected speakers are unable to play audio even from completely offline, physically wired inputs such as Optical (S/PDIF) and analog line-in, or via local Bluetooth.<ref name="report">{{cite web |title=Altice Amplify (SBDV01) Cloud Provisioning Lockout — Technical Report & Diagnostic Logs |url=https://github.com/PostAI96/Amplifyctl-cli/blob/main/docs/provisioning-lockout-report.md |website=GitHub |date=2026-12-20 |access-date=2026-12-21}}</ref>
 
-Testing documented in December 2026 across two separate, previously working units bought from different sellers shows that both locked themselves out on their own without being reset, modified, or reconfigured first. Unit #1 announced aloud "There seems to be a problem with your account. Please contact your local customer service center." and was reset only afterward in an attempt to recover it. Unit #2 worked normally for over a year before explicitly reporting <code>"provisionState": "bricked"</code> shortly after an ordinary hardware reboot, entering an unresponsive soft-brick state requiring a forced reset, and becoming trapped in the same unrecoverable setup loop.<ref name="report" />
+Testing documented in December 2026 across two separate, previously working units bought from different sellers shows that both locked themselves out on their own without being reset, modified, or reconfigured first. Unit #1 announced aloud "There seems to be a problem with your account. Please contact your local customer service center." and was reset only afterward in an attempt to recover it. Unit #2 worked normally for over a year before explicitly reporting <code>"provisionState": "bricked"</code> shortly after an ordinary hardware reboot, entering an unresponsive soft-brick state requiring a forced reset, and becoming trapped in the same unrecoverable setup loop. A third control unit still running original V1 firmware (<code>1.12.6.6-s0</code>) has no <code>provisionState</code> field at all and actively plays wired analog audio completely offline, indicating that the lockout and offline mute gate were introduced in later V3 firmware (<code>3.2.107-p1</code>).<ref name="report" />
 
 == Background ==
 
@@ -85,6 +85,10 @@ The hardware itself remains functional, as demonstrated by working Wi-Fi/interne
 | Previously working units (both #1 &amp; #2)
 | Self-locked &rarr; reset loop
 | Both locked themselves out on their own; recovery resets wiped pairings and trapped both in the permanent setup loop.
+|-
+| Control unit on V1 firmware (<code>1.12.6.6-s0</code>)
+| Working offline
+| No <code>provisionState</code> field; plays wired <code>linein</code> audio with <code>internet: false</code> (~13.9 days uptime).
 |}
 
 == Documented Technical Findings ==
@@ -142,6 +146,10 @@ Unit #2 subsequently entered an unresponsive soft-brick state in which it would 
 === Local Bluetooth discoverability lockout ===
 
 Although Unit #2's Bluetooth radio reported <code>enabled: true</code>, even after placing the speaker into discoverable/pairing mode, nearby local Bluetooth devices could not discover or pair with it while it remained trapped in <code>device.setup: "started"</code> and <code>upgrade: "Checking for update"</code>. During the lockout the speaker also continued reporting <code>bluetooth.state.visible: false</code> over its local RPC API. Combined with the Optical S/PDIF and analog line-in mute gate, this eliminates all local playback paths.<ref name="report" />
+
+=== Control baseline: original V1 firmware operates offline ===
+
+A third outright-purchased <code>SBDV01</code> unit still running original V1 firmware (<code>1.12.6.6-s0</code>, bootloader <code>2.1.2</code>, API <code>1.1.0</code>, audio <code>0.3.7</code>) was queried strictly read-only as a control baseline. It serves the original self-signed Sagemcom certificate (valid July 27, 2018 – April 22, 2021) matching <code>assets/icepony.cer</code> in the archived companion app. Unlike the two units on V3 firmware (<code>3.2.107-p1</code>), its <code>device.information</code> response contains '''no <code>provisionState</code> field at all''' (nor <code>productID</code> / <code>usageID</code>), and it actively plays local wired analog audio (<code>audio.source: "linein"</code>, speaker volume <code>80</code>) completely offline (<code>internet: false</code>, <code>wireless.status: "error"</code>) with <code>1,197,208</code> seconds (~13.9 days) of continuous uptime—even while reporting <code>device.setup: "started"</code> and <code>upgrade: "Checking for update"</code>. This demonstrates that the hardware originally shipped without a <code>provisionState</code> lockout or offline mute gate and that those restrictions were added in later firmware.<ref name="report" />
 
 === Unreachable provisioning server and strict TLS validation ===
 
