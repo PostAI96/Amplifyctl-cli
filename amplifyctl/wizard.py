@@ -82,6 +82,12 @@ def _prompt_param(
             except ValueError:
                 out.write(f"    Expected an integer, got {stripped!r}.\n")
                 continue
+        if spec.param_type == "json":
+            try:
+                return True, json.loads(stripped)
+            except json.JSONDecodeError as exc:
+                out.write(f"    Invalid JSON: {exc.msg}\n")
+                continue
         # "str" or "secret"
         return True, raw if spec.param_type == "secret" else stripped
 

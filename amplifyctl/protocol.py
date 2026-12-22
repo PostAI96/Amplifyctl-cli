@@ -21,7 +21,7 @@ class ParamSpec:
     """Metadata describing a JSON-RPC parameter for the interactive wizard."""
 
     name: str
-    param_type: str  # "str", "int", "bool", "secret"
+    param_type: str  # "str", "int", "bool", "secret", "json"
     description: str
     required: bool = False
     default: Any = None
@@ -132,6 +132,19 @@ class SocketCommand(Enum):
         False,
         category="Device",
     )
+    DEVICE_PROPERTIES = CommandSpec(
+        2008,
+        "device.properties",
+        "Get or set device standby/analytics properties (discovered on live speaker)",
+        "request",
+        False,
+        category="Device",
+        supports_get=True,
+        params=(
+            ParamSpec("lowEnergyDelay", "int", "Low-energy standby delay (seconds)"),
+            ParamSpec("analytics", "bool", "Telemetry/analytics enabled"),
+        ),
+    )
     DEVICE_SETUP = CommandSpec(
         2007,
         "device.setup",
@@ -240,6 +253,25 @@ class SocketCommand(Enum):
         False,
         category="Audio",
     )
+    AUDIO_PROPERTIES = CommandSpec(
+        5006,
+        "audio.properties",
+        "Get or set audio modes and Devialet sound presets (discovered on live speaker)",
+        "request",
+        False,
+        category="Audio",
+        supports_get=True,
+        params=(
+            ParamSpec("hoh", "bool", "Hard-of-hearing mode enabled"),
+            ParamSpec("nightMode", "bool", "Night mode enabled"),
+            ParamSpec("kidMode", "bool", "Kid mode enabled"),
+            ParamSpec(
+                "preset",
+                "json",
+                'Sound presets JSON, e.g. {"music":"Music Fidelity","tv":"TV Movies"}',
+            ),
+        ),
+    )
 
     # Bluetooth
     BLUETOOTH_STATE = CommandSpec(
@@ -339,6 +371,19 @@ class SocketCommand(Enum):
         False,
         category="Group",
     )
+    GROUP_PROPERTIES = CommandSpec(
+        9002,
+        "group.properties",
+        "Get or set multiroom latency correction properties (discovered on live speaker)",
+        "request",
+        False,
+        category="Group",
+        supports_get=True,
+        params=(
+            ParamSpec("correction", "bool", "Multiroom latency correction enabled"),
+            ParamSpec("latency", "int", "Group latency offset (ms)"),
+        ),
+    )
 
     # AVS (Alexa Voice Service)
     AVS_STATE = CommandSpec(
@@ -381,6 +426,39 @@ class SocketCommand(Enum):
         category="Alexa / AVS",
         supports_get=True,
         params=(ParamSpec("language", "str", "AVS locale/language (e.g. en-US)"),),
+    )
+    AVS_PROPERTIES = CommandSpec(
+        4005,
+        "avs.properties",
+        "Get or set Alexa properties (discovered on live speaker)",
+        "request",
+        False,
+        category="Alexa / AVS",
+        supports_get=True,
+        params=(ParamSpec("language", "str", "AVS locale/language (e.g. en-US)"),),
+    )
+
+    # Voice
+    VOICE_STATE = CommandSpec(
+        6001,
+        "voice.state",
+        "Get voice assistant speaking/listening state (discovered on live speaker)",
+        "request",
+        False,
+        category="Voice",
+    )
+    VOICE_PROPERTIES = CommandSpec(
+        6002,
+        "voice.properties",
+        "Get or set microphone privacy and voice notifications (discovered on live speaker)",
+        "request",
+        False,
+        category="Voice",
+        supports_get=True,
+        params=(
+            ParamSpec("privacy", "bool", "Microphone privacy enabled"),
+            ParamSpec("notification", "bool", "Voice notification chimes enabled"),
+        ),
     )
 
     # Notifications
@@ -472,6 +550,7 @@ CATEGORY_ORDER: tuple[str, ...] = (
     "Player",
     "Group",
     "Alexa / AVS",
+    "Voice",
 )
 
 

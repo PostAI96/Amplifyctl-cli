@@ -67,10 +67,15 @@ Probing a live Amplify (`SBDV01`, firmware `3.2.107-p1`, API `1.5.1`) revealed a
 | ID | Method | Category | Notes |
 | ---: | --- | --- | --- |
 | 2007 | `device.setup` | Device | Valid `state` enum: `started`, `connected`, `stopped` (firmware rejects `started` → `stopped`/`connected` with `-1001 Invalid state transition`) |
+| 2008 | `device.properties` | Device | Standby/analytics settings (`{"lowEnergyDelay": 60, "analytics": true}`) |
 | 4004 | `avs.settings` | Alexa / AVS | Language settings (e.g. `{"language": "en-US"}`) |
+| 4005 | `avs.properties` | Alexa / AVS | Alexa properties (e.g. `{"language": "en-US"}`) |
 | 5003 | `audio.source` | Audio | Active input source (`none`, `streaming`, `linein`, `spdifin`, `wireless`) |
 | 5004 | `audio.mute` | Audio | Mute state (`{"enabled": false}`) |
 | 5005 | `audio.capabilities` | Audio | Supported `sources` (`none`, `streaming`, `linein`, `spdifin`, `wireless`) and `presets` (`TV Movies`, `Music Punchy`, `Music Punchy/Fidelity`, `Music Fidelity`, `TV Speech Mode`, `TV Sports Mode`) |
+| 5006 | `audio.properties` | Audio | Audio modes & Devialet sound presets (`{"hoh": false, "nightMode": false, "kidMode": false, "preset": {"music": "Music Punchy", "tv": "TV Movies"}}`) |
+| 6001 | `voice.state` | Voice | Live assistant activity (`{"speaking": false, "listening": false}`) |
+| 6002 | `voice.properties` | Voice | Mic privacy / voice notifications (`{"privacy": true, "notification": true}`) |
 | 7001 | `bluetooth.state` | Bluetooth | Radio/discoverability (`{"enabled": true, "visible": false}`) |
 | 7002 | `bluetooth.information` | Bluetooth | Bluetooth hardware address (`hwaddress`) |
 | 7003 | `bluetooth.devices` | Bluetooth | Paired/known Bluetooth devices |
@@ -82,6 +87,7 @@ Probing a live Amplify (`SBDV01`, firmware `3.2.107-p1`, API `1.5.1`) revealed a
 | 8006 | `player.previous` | Player | Previous track |
 | 8007 | `player.position` | Player | Current playback position (`{"position": 0}`) |
 | 9001 | `group.state` | Group | Group/multiroom state (`single`, backend status) |
+| 9002 | `group.properties` | Group | Multiroom latency correction (`{"correction": false, "latency": 80}`) |
 
 ## 4. Using `amplifyctl`
 

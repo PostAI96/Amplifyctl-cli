@@ -276,6 +276,8 @@ class MockSpeakerServer:
                     extra_notifications.append(
                         {"jsonrpc": "2.0", "method": "network.onWirelessStatusChanged", "params": {"status": "connected"}}
                     )
+                elif method == "audio.properties":
+                    resp_obj = {"jsonrpc": "2.0", "id": req_id, "result": params or {"hoh": False, "nightMode": False, "kidMode": False, "preset": {"music": "Music Punchy", "tv": "TV Movies"}}}
                 elif method == "audio.volume":
                     if isinstance(params, dict) and "speaker" in params:
                         self.volume = int(params["speaker"])
@@ -602,6 +604,40 @@ class TestAmplifyClientAndCLI(unittest.TestCase):
                     out=out,
                 )
                 self.assertEqual(res["uptime"], 12345)
+
+                # 6. Verify all 6 newly discovered methods & JSON param parsing (with retry)
+                from amplifyctl.protocol import COMMANDS_BY_METHOD
+                for expected in (
+                    "device.properties",
+                    "audio.properties",
+                    "group.properties",
+                    "avs.properties",
+                    "voice.state",
+                    "voice.properties",
+                ):
+                    self.assertIn(expected, COMMANDS_BY_METHOD)
+
+                out = io.StringIO()
+                inputs = iter([
+                    "audio.properties",
+                    "s",
+                    "",
+                    "y",
+                    "",
+                    "{bad json",
+                    '{"music":"Music Fidelity","tv":"TV Movies"}',
+                ])
+                res = await run_rpc_wizard(
+                    client,
+                    input_fn=lambda _p: next(inputs),
+                    getpass_fn=lambda _p: "",
+                    out=out,
+                )
+                self.assertIn("Invalid JSON", out.getvalue())
+                self.assertEqual(
+                    res,
+                    {"nightMode": True, "preset": {"music": "Music Fidelity", "tv": "TV Movies"}},
+                )
 
                 # 5. Cancel cleanly
                 out = io.StringIO()
