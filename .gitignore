@@ -14,6 +14,7 @@ dnsmasqcaviats.txt
 
 # Local personal filing drafts (kept locally so personal info is never committed)
 optimum-filings*.md
+*.pdf
 
 # Python & packaging
 __pycache__/
